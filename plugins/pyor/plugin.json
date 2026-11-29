@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pyor",
+  "version": "0.13.0",
+  "description": "Open the current branch's working changes as an AI-reviewed local pre-PR review in the Pyor desktop app, with file grouping and inline hints.",
+  "author": {
+    "name": "Pyor",
+    "url": "https://github.com/Pyor-review"
+  },
+  "homepage": "https://pyor.review",
+  "repository": "https://github.com/Pyor-review/pyor-cli",
+  "license": "MIT",
+  "keywords": [
+    "code-review",
+    "pull-request",
+    "git",
+    "pyor"
+  ]
+}

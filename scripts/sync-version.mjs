@@ -12,9 +12,11 @@ const write = (file, mutate) => {
   fs.writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
 };
 
-write('plugins/pyor/.claude-plugin/plugin.json', (p) => {
-  p.version = version;
-});
+['.claude-plugin/plugin.json', '.cursor-plugin/plugin.json', 'plugin.json'].map((file) =>
+  write(`plugins/pyor/${file}`, (p) => {
+    p.version = version;
+  }),
+);
 write('.claude-plugin/marketplace.json', (m) => {
   m.metadata.version = version;
 });

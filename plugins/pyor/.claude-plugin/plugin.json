@@ -15,6 +15,6 @@
     "pull-request",
     "git"
   ],
-  "commands": "./commands/",
+  "commands": "./claude-commands/",
   "skills": "./skills/"
 }
