@@ -19,7 +19,7 @@
 //              compacted session can re-arm its wait (the SessionStart hook).
 //
 // The agent orchestrates: prepare → open → (generate aids, progress after each
-// reviewer) → open --aids → wait. See commands/review.md.
+// reviewer) → open --aids → wait. See claude-commands/review.md.
 
 import { strict as assert } from 'node:assert';
 import {
