@@ -1,0 +1,16 @@
+{
+  "name": "pyor",
+  "owner": {
+    "name": "Pyor"
+  },
+  "metadata": {
+    "description": "Agent tooling for Pyor, a GitHub code review app."
+  },
+  "plugins": [
+    {
+      "name": "pyor",
+      "source": "plugins/pyor",
+      "description": "Open the current branch's working changes as an AI-reviewed local pre-PR review in the Pyor desktop app, with file grouping and inline hints."
+    }
+  ]
+}

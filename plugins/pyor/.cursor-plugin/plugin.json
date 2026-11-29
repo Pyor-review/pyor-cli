@@ -1,0 +1,24 @@
+{
+  "name": "pyor",
+  "version": "0.13.0",
+  "description": "Open the current branch's working changes as an AI-reviewed local pre-PR review in the Pyor desktop app, with file grouping and inline hints.",
+  "displayName": "Pyor",
+  "author": {
+    "name": "Pyor"
+  },
+  "homepage": "https://pyor.review",
+  "repository": "https://github.com/Pyor-review/pyor-cli",
+  "license": "MIT",
+  "keywords": [
+    "code-review",
+    "pull-request",
+    "git",
+    "pyor"
+  ],
+  "logo": "assets/logo.png",
+  "skills": "./skills/",
+  "commands": [],
+  "hooks": {
+    "hooks": {}
+  }
+}
