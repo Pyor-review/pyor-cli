@@ -71,6 +71,15 @@ function commitExists(repo, ref) {
   }
 }
 
+/** The ref leaving the fewest commits in `ref..head`, the first on a tie. A
+ * parent's local and origin branches can each be stale, rebased or unpushed. */
+function closestRef(repo, head, refs) {
+  return refs
+    .filter((ref) => commitExists(repo, ref))
+    .map((ref) => ({ ref, ahead: Number(git(['rev-list', '--count', `${ref}..${head}`], repo)) }))
+    .sort((a, b) => a.ahead - b.ahead)[0]?.ref;
+}
+
 /** The base a review diffs against: `--base` as typed, else the open PR's base
  * (so a stacked branch diffs against its parent), else `resolveBase`. */
 export function reviewBase(repo, head, argv, prBase = openPrBase) {
@@ -84,7 +93,7 @@ export function reviewBase(repo, head, argv, prBase = openPrBase) {
     );
   }
   const pr = prBase(repo);
-  const found = pr && pr !== head && [pr, `origin/${pr}`].find((ref) => commitExists(repo, ref));
+  const found = pr && pr !== head && closestRef(repo, head, [pr, `origin/${pr}`]);
   return found || resolveBase(repo, head);
 }
 

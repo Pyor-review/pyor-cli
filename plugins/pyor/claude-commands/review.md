@@ -21,8 +21,9 @@ Arguments (optional):
 - **`plain`** (or `fast`) — skip the AI panel and just open the diff for a quick
   read.
 - **`--base <ref>`**: the branch to diff against, passed on to step 0 or 1.
-  Leave it out unless the user gives one: the base is then the branch's open PR
-  base (via `gh`), else the default branch.
+  Leave it out unless the user gives one, or you know the branch's parent (you
+  branched it off another feature branch). Without it the base is the branch's
+  open PR base (via `gh`), else the default branch.
 
 ## 0. Plain opt-out
 
@@ -250,7 +251,7 @@ free while it idles. Pass `--timeout <seconds>` if you want a bounded one.
   session's notes, so this one stepped aside: do **not** re-arm it.
 
 A restart ends the parked `wait`. When a session starts and nothing is listening
-on a review in this repo, or in any repo below the session's folder, the
+on a review of this branch, or of any repo below the session's folder, the
 plugin's SessionStart hook lists it in the session context: when it does,
 re-arm a `wait` on each listed session first thing.
 

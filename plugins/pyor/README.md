@@ -29,7 +29,8 @@ Takes an optional grouping intent: `importance` (default), `walkthrough`, or
 
 The diff is measured against the branch's open PR base (read with the `gh` CLI),
 else the default branch, so a stacked PR is reviewed against its parent. Pass
-`--base <ref>` to choose another.
+`--base <ref>` to choose another. On a slow network, reading the PR can delay
+the start by up to 5 seconds.
 
 ## Skill
 

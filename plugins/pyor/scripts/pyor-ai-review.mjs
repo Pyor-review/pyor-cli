@@ -419,9 +419,9 @@ function waiterIsMine(session) {
 
 const OPEN_REVIEW_MS = 7 * 24 * 60 * 60_000;
 
-/** The reviews that need a wait re-armed: those recorded in the cwd's repo, or
- * in a repo below the cwd, so a session started in a folder of repos still
- * finds them. `--hook` prints the SessionStart context instead of
+/** The reviews that need a wait re-armed: those of the branch checked out in the
+ * cwd's repo, plus every one recorded in a repo below the cwd, so a session
+ * started in a folder of repos still finds them. `--hook` prints the SessionStart context instead of
  * JSON, and nothing at all when there is nothing to re-arm. */
 function status(argv) {
   const reviews = openReviews(process.cwd());
@@ -445,17 +445,17 @@ function status(argv) {
 
 function openReviews(cwd) {
   const root = realpathOr(cwd);
-  const repo = repoOf(cwd);
+  const here = checkoutOf(cwd);
   return listReviews()
-    .filter((r) => r.repo === repo || r.repo === root || r.repo.startsWith(root + path.sep))
+    .filter((r) => (r.repo === here?.repo ? r.head === here.head : r.repo.startsWith(root + path.sep)))
     .map((r) => ({ ...r, ...reviewState(r.session) }))
     .filter((r) => r.open)
     .map(({ open, ...r }) => r);
 }
 
-function repoOf(cwd) {
+function checkoutOf(cwd) {
   try {
-    return git(['rev-parse', '--show-toplevel'], cwd);
+    return resolveRepoHead(cwd);
   } catch {
     return undefined;
   }
@@ -686,6 +686,12 @@ function selftest() {
     assert.equal(baseFor([]), 'main');
     assert.equal(baseFor([], 'feature-a'), 'feature-a');
     assert.equal(baseFor([], 'remote-only'), 'origin/remote-only');
+    // Of a parent's two refs, the one closer to the head wins.
+    [['heads/stale', 'main'], ['remotes/origin/stale', 'feature-a'], ['heads/unpushed', 'feature-a'],
+      ['remotes/origin/unpushed', 'main'], ['remotes/origin/feature-a', 'feature-a']]
+      .forEach(([ref, at]) => git(['update-ref', `refs/${ref}`, at], stack));
+    assert.equal(baseFor([], 'stale'), 'origin/stale');
+    assert.equal(baseFor([], 'unpushed'), 'unpushed');
     assert.equal(baseFor([], 'not-fetched'), 'main');
     assert.equal(baseFor([], 'feature-b'), 'main');
     assert.equal(baseFor(['--base', 'origin/remote-only'], 'main'), 'origin/remote-only');
@@ -693,7 +699,11 @@ function selftest() {
     assert.throws(() => baseFor(['--base', '--intent']), /needs a branch/);
     const stacked = computeSessionId(stack, 'feature-b', 'feature-a');
     recordReview({ session: stacked, repo: stack, head: 'feature-b' });
-    assert.deepEqual(openReviews(path.join(stack, 'sub')).map((r) => r.session), [stacked]);
+    const parentReview = computeSessionId(stack, 'feature-a', 'main');
+    recordReview({ session: parentReview, repo: stack, head: 'feature-a' });
+    [stack, path.join(stack, 'sub')].forEach((cwd) =>
+      assert.deepEqual(openReviews(cwd).map((r) => r.session), [stacked]),
+    );
     // Progress accumulates hints, and never overwrites a finished hand-off.
     const ps = computeSessionId('/selftest', 'b/progress', 'main');
     const lens = path.join(sandbox, 'lens.json');

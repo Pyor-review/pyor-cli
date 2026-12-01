@@ -39,8 +39,9 @@ Only `git` and `node` are required on the PATH.
   `custom "<instruction>"`.
 - `plain` (or `fast`) — skip the AI and just open the diff.
 - `--base <ref>`: the branch to diff against, passed on to step 0 or 1. Leave
-  it out unless the user gives one: the base is then the branch's open PR base
-  (via `gh`), else the default branch.
+  it out unless the user gives one, or you know the branch's parent (you
+  branched it off another feature branch). Without it the base is the branch's
+  open PR base (via `gh`), else the default branch.
 
 ## 0. Plain opt-out
 
@@ -246,8 +247,8 @@ bounded wait. If you can't run background commands, run it in the foreground.
   session's notes, so this one stepped aside: do not re-arm it.
 
 A restart ends a parked `wait`. At the start of a new session, run
-`pyor-review status`. It lists the `reviews` nothing is listening on, in this
-repo or any repo below the current folder: re-arm a `wait` on each one's
+`pyor-review status`. It lists the `reviews` nothing is listening on, for this
+branch or any repo below the current folder: re-arm a `wait` on each one's
 `session` before anything else. (The Claude Code plugin's SessionStart
 hook runs this for you and says so in the session context; act on it first.)
 
