@@ -38,16 +38,20 @@ Only `git` and `node` are required on the PATH.
 - A grouping intent — `importance` (default), `walkthrough`, or
   `custom "<instruction>"`.
 - `plain` (or `fast`) — skip the AI and just open the diff.
+- `--base <branch>`: the branch to diff against, passed on to step 0 or 1. Leave
+  it out unless the user gives one, or you know the branch's parent (you
+  branched it off another feature branch). Without it the base is the branch's
+  open PR base (via `gh`), else the default branch.
 
 ## 0. Plain opt-out
 
 If the argument is `plain` or `fast`, skip the AI flow — open a plain review:
 
 ```bash
-pyor-local-review --agent <you>
+pyor-local-review --agent <you> [--base <branch>]
 ```
 
-If it exits non-zero saying Pyor is not installed, relay its message: the user
+If it rejects `--base`, relay its message and stop. If it exits non-zero saying Pyor is not installed, relay its message: the user
 runs the install command themselves (never run it for them), launches Pyor once,
 and re-runs. Otherwise tell the user the review is opening (head vs base, as
 printed). Skipping the AI
@@ -58,18 +62,19 @@ line, so park a `wait` on it (step 5) and answer what they send with `reply`
 ## 1. Prepare
 
 ```bash
-pyor-review prepare --intent <intent> [--custom "<text>"]
+pyor-review prepare --intent <intent> [--custom "<text>"] [--base <branch>]
 ```
 
 Parse the JSON on stdout.
 
-- `ok:false` with `error` — relay it and stop (not a git repo / detached HEAD).
+- `ok:false` with `error`: relay it and stop (not a git repo / detached HEAD /
+  unknown `--base`).
 - `contextPresent:false` — **Pyor isn't set up.** Ask the user to install it
   (`curl -fsSL https://pyor.review/install.sh | sh`) and **launch it once** so it
   writes its review context, then re-run prepare (loop until `contextPresent:true`).
 - `ok:true` — keep `sessionId`, `repo`, `head`, `base`, `revision`,
   `basePromptVersion`, `intent`, `customText`, and `context`. The `sessionId` is
-  **deterministic** for this repo+branch, so re-running prepare returns the same
+  **deterministic** for this repo+branch+base, so re-running prepare returns the same
   id and a review left open earlier can still receive feedback.
 - `update` set (a newer pyor-cli is out): before step 2, tell the user once,
   in one line: `pyor-cli <update.latest> is out (you have <update.current>)`,
@@ -242,8 +247,8 @@ bounded wait. If you can't run background commands, run it in the foreground.
   session's notes, so this one stepped aside: do not re-arm it.
 
 A restart ends a parked `wait`. At the start of a new session, run
-`pyor-review status`. It lists the `reviews` nothing is listening on, in this
-repo or any repo below the current folder: re-arm a `wait` on each one's
+`pyor-review status`. It lists the `reviews` nothing is listening on, for this
+branch or any repo below the current folder: re-arm a `wait` on each one's
 `session` before anything else. (The Claude Code plugin's SessionStart
 hook runs this for you and says so in the session context; act on it first.)
 

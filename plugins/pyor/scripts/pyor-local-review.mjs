@@ -14,6 +14,7 @@
 // Usage:
 //   node pyor-local-review.mjs             open the review in Pyor
 //   node pyor-local-review.mjs --agent <a>  name the agent driving the session
+//   node pyor-local-review.mjs --base <branch> diff against this instead of the PR or default base
 //   node pyor-local-review.mjs --print     print the deep link, do not open
 //   node pyor-local-review.mjs --selftest  run the built-in assertions
 
@@ -21,7 +22,7 @@ import { strict as assert } from 'node:assert';
 import {
   INSTALL_CMD,
   resolveRepoHead,
-  resolveBase,
+  reviewBase,
   buildDeepLink,
   openUrl,
   computeSessionId,
@@ -62,15 +63,15 @@ function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--selftest')) return selftest();
 
-  let repo, head;
+  let repo, head, base;
   try {
     ({ repo, head } = resolveRepoHead(process.cwd()));
+    base = reviewBase(repo, head, argv);
   } catch (e) {
     console.error(e.message);
     process.exitCode = 1;
     return;
   }
-  const base = resolveBase(repo, head);
   const session = computeSessionId(repo, head, base);
   const agent = flag(argv, 'agent');
   const url = buildDeepLink({ path: repo, head, base, session, agent });

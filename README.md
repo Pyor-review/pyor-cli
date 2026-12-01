@@ -96,9 +96,13 @@ revision + the exported review context), `open` (fire the deep link: at once
 on a live review, then again with the finished aids), `progress` (stream hints
 into the live review while the panel works), `wait` (park for "Send to Claude"
 feedback, and for a vote request from Pyor's review panel), `reply` (answer a
-note), `ballot` (answer a panel vote), `status` (which reviews here or below
-have nothing listening). `pyor-local-review` is the
+note), `ballot` (answer a panel vote), `status` (which reviews of this branch,
+or of repos below, have nothing listening). `pyor-local-review` is the
 plain, no-AI open.
+
+`prepare` and `pyor-local-review` take `--base <branch>` (local or `origin/`). Without it the base is
+the branch's open PR base (read with the `gh` CLI), else the default branch.
+On a slow network, that read can delay the start by up to 5 seconds.
 
 ## Development
 

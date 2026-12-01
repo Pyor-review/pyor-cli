@@ -26,8 +26,9 @@ import {
   fs,
   os,
   path,
+  git,
   resolveRepoHead,
-  resolveBase,
+  reviewBase,
   computeRevision,
   computeSessionId,
   buildDeepLink,
@@ -60,9 +61,10 @@ function out(obj) {
 
 
 async function prepare(argv) {
-  let repo, head;
+  let repo, head, base;
   try {
     ({ repo, head } = resolveRepoHead(process.cwd()));
+    base = reviewBase(repo, head, argv);
   } catch (e) {
     out({ ok: false, error: e.message });
     process.exitCode = 1;
@@ -81,7 +83,6 @@ async function prepare(argv) {
     });
     return;
   }
-  const base = resolveBase(repo, head);
   const intent = flag(argv, 'intent') ?? context.defaultIntent ?? 'importance';
   out({
     ok: true,
@@ -418,10 +419,8 @@ function waiterIsMine(session) {
 
 const OPEN_REVIEW_MS = 7 * 24 * 60 * 60_000;
 
-/** The reviews that need a wait re-armed: the cwd's own branch, plus every
- * recorded review in a repo below the cwd, so a session started in a folder of
- * repos still finds them. `--hook` prints the SessionStart context instead of
- * JSON, and nothing at all when there is nothing to re-arm. */
+/** Reviews needing a wait: the checked-out branch's, plus any in repos below the cwd.
+ * `--hook` prints SessionStart context, or nothing when there is none. */
 function status(argv) {
   const reviews = openReviews(process.cwd());
   if (!argv.includes('--hook')) {
@@ -443,37 +442,40 @@ function status(argv) {
 }
 
 function openReviews(cwd) {
-  const candidates = new Map();
-  try {
-    const { repo, head } = resolveRepoHead(cwd);
-    const session = computeSessionId(repo, head, resolveBase(repo, head));
-    candidates.set(session, { session, repo, head });
-  } catch {
-    // not inside a repo: only the recorded reviews below can match
-  }
   const root = realpathOr(cwd);
-  listReviews()
-    .filter((r) => r.repo === root || r.repo.startsWith(root + path.sep))
-    .forEach((r) => candidates.set(r.session, r));
-  return [...candidates.values()]
+  const here = checkoutOf(cwd);
+  return listReviews()
+    .filter((r) =>
+      r.repo === here?.repo ? !here.head || r.head === here.head : r.repo.startsWith(root + path.sep),
+    )
     .map((r) => ({ ...r, ...reviewState(r.session) }))
     .filter((r) => r.open)
     .map(({ open, ...r }) => r);
 }
 
-/** Recorded reviews, pruning any untouched for longer than a review stays open. */
+/** The cwd's repo, and its branch unless HEAD is detached (mid-rebase). */
+function checkoutOf(cwd) {
+  try {
+    const repo = git(['rev-parse', '--show-toplevel'], cwd);
+    const head = git(['rev-parse', '--abbrev-ref', 'HEAD'], repo);
+    return { repo, head: head === 'HEAD' ? undefined : head };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Recorded reviews, pruning those closed with nothing listening. */
 function listReviews() {
   const dir = path.dirname(reviewPath('x'));
   const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
   return names.flatMap((name) => {
     const file = path.join(dir, name);
     try {
-      if (Date.now() - fs.statSync(file).mtimeMs >= OPEN_REVIEW_MS) {
-        fs.rmSync(file, { force: true });
-        return [];
-      }
       const { session, repo, head } = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return session && repo ? [{ session, repo, head }] : [];
+      if (!session || !repo) return [];
+      if (waiterAlive(session) || reviewState(session).open) return [{ session, repo, head }];
+      fs.rmSync(file, { force: true });
+      return [];
     } catch {
       return [];
     }
@@ -675,6 +677,47 @@ function selftest() {
     fs.utimesSync(reviewPath(child), old, old);
     assert.deepEqual(openReviews(parent), []);
     assert.equal(fs.existsSync(reviewPath(child)), false);
+    // Stacked bases, and re-arming from inside the repo.
+    const stack = path.join(parent, 'stack');
+    fs.mkdirSync(path.join(stack, 'sub'), { recursive: true });
+    const commit = ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '--no-verify', '-qm', 'c'];
+    [['init', '-qb', 'main'], commit, ['checkout', '-qb', 'feature-a'], commit, ['checkout', '-qb', 'feature-b'], commit,
+      ['update-ref', 'refs/remotes/origin/remote-only', 'feature-a']].forEach((args) => git(args, stack));
+    const baseFor = (argv, pr = null) => reviewBase(stack, 'feature-b', argv, () => pr);
+    assert.equal(baseFor([]), 'main');
+    assert.equal(baseFor([], 'feature-a'), 'feature-a');
+    assert.equal(baseFor([], 'remote-only'), 'origin/remote-only');
+    // Of a parent's two refs, the closer one wins.
+    [['heads/stale', 'main'], ['remotes/origin/stale', 'feature-a'], ['heads/unpushed', 'feature-a'],
+      ['remotes/origin/unpushed', 'main'], ['remotes/origin/feature-a', 'feature-a']]
+      .forEach(([ref, at]) => git(['update-ref', `refs/${ref}`, at], stack));
+    assert.equal(baseFor([], 'stale'), 'origin/stale');
+    assert.equal(baseFor([], 'unpushed'), 'unpushed');
+    assert.equal(baseFor([], 'not-fetched'), 'main');
+    assert.equal(baseFor([], 'feature-b'), 'main');
+    git(['update-ref', 'refs/heads/swallowed', 'feature-b'], stack);
+    git(['update-ref', 'refs/remotes/origin/swallowed', 'feature-a'], stack);
+    assert.equal(baseFor([], 'swallowed'), 'origin/swallowed');
+    assert.equal(baseFor(['--base', 'origin/remote-only'], 'main'), 'origin/remote-only');
+    assert.equal(baseFor(['--base', 'refs/heads/feature-a']), 'feature-a');
+    assert.equal(baseFor(['--base=feature-a']), 'feature-a');
+    assert.throws(() => baseFor(['--base', 'HEAD~1']), /not a local or origin branch/);
+    assert.throws(() => baseFor(['--base=']), /needs a branch/);
+    assert.equal(computeSessionId(stack, 'b', 'origin/main'), computeSessionId(stack, 'b', 'main'));
+    assert.throws(() => baseFor(['--base', 'nope']), /not a local or origin branch/);
+    assert.throws(() => baseFor(['--base', '--intent']), /needs a branch/);
+    const stacked = computeSessionId(stack, 'feature-b', 'feature-a');
+    recordReview({ session: stacked, repo: stack, head: 'feature-b' });
+    const parentReview = computeSessionId(stack, 'feature-a', 'main');
+    recordReview({ session: parentReview, repo: stack, head: 'feature-a' });
+    [stack, path.join(stack, 'sub')].forEach((cwd) =>
+      assert.deepEqual(openReviews(cwd).map((r) => r.session), [stacked]),
+    );
+    // An old record survives while notes wait; a detached HEAD offers the whole repo.
+    fs.utimesSync(reviewPath(stacked), old, old);
+    fs.writeFileSync(inboxPath(stacked), '{}');
+    git(['checkout', '-q', '--detach'], stack);
+    assert.deepEqual(openReviews(stack).map((r) => r.session).sort(), [stacked, parentReview].sort());
     // Progress accumulates hints, and never overwrites a finished hand-off.
     const ps = computeSessionId('/selftest', 'b/progress', 'main');
     const lens = path.join(sandbox, 'lens.json');

@@ -1,6 +1,6 @@
 ---
 description: Open the current branch's changes as an AI-reviewed local pre-PR review in Pyor (add `plain` to skip AI)
-argument-hint: "[importance | walkthrough | custom <instruction> | plain]"
+argument-hint: "[importance | walkthrough | custom <instruction> | plain] [--base <branch>]"
 allowed-tools: Task, Bash(node:*), Bash(git:*), Bash(mktemp:*), Write, Read
 ---
 
@@ -20,6 +20,10 @@ Arguments (optional):
   `custom "<instruction>"`. Example: `/pyor:review walkthrough`.
 - **`plain`** (or `fast`) — skip the AI panel and just open the diff for a quick
   read.
+- **`--base <branch>`**: the branch to diff against, passed on to step 0 or 1.
+  Leave it out unless the user gives one, or you know the branch's parent (you
+  branched it off another feature branch). Without it the base is the branch's
+  open PR base (via `gh`), else the default branch.
 
 ## 0. Plain opt-out
 
@@ -27,10 +31,10 @@ If the argument is `plain` or `fast`, do NOT run the panel — just open a plain
 review:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-local-review.mjs" --agent claude
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-local-review.mjs" --agent claude [--base <branch>]
 ```
 
-If it exits non-zero saying Pyor is not installed, relay its message: the user
+If it rejects `--base`, relay its message and stop. If it exits non-zero saying Pyor is not installed, relay its message: the user
 runs the install command themselves (**never run it for them**), launches Pyor
 once, and re-runs. Otherwise tell the user the review is opening in Pyor (head
 vs base, as printed) with no AI review. Skipping the panel skips the *analysis*, not the round-trip: the
@@ -41,12 +45,13 @@ panel. Otherwise, run the AI flow below in order.
 ## 1. Prepare
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" prepare --intent <intent> [--custom "<text>"]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" prepare --intent <intent> [--custom "<text>"] [--base <branch>]
 ```
 
 Parse the JSON on stdout.
 
-- If `ok:false` and `error` — relay it and stop (not a git repo / detached HEAD).
+- If `ok:false` and `error`: relay it and stop (not a git repo / detached HEAD /
+  unknown `--base`).
 - If `contextPresent:false` — **Pyor isn't set up.** Tell the user Pyor isn't
   installed (or hasn't been launched yet) and give them the install command to
   run themselves — **never run it for them**:
@@ -246,7 +251,7 @@ free while it idles. Pass `--timeout <seconds>` if you want a bounded one.
   session's notes, so this one stepped aside: do **not** re-arm it.
 
 A restart ends the parked `wait`. When a session starts and nothing is listening
-on a review in this repo, or in any repo below the session's folder, the
+on a review of this branch, or of any repo below the session's folder, the
 plugin's SessionStart hook lists it in the session context: when it does,
 re-arm a `wait` on each listed session first thing.
 

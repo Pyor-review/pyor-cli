@@ -45,6 +45,67 @@ export function resolveBase(repo, head) {
   return candidate ?? 'main';
 }
 
+/** The open PR's base branch, or null (no PR, `gh` or network). */
+function openPrBase(repo) {
+  try {
+    const raw = execFileSync('gh', ['pr', 'view', '--json', 'baseRefName,state'], {
+      cwd: repo,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+    });
+    const pr = JSON.parse(raw);
+    return pr.state === 'OPEN' ? pr.baseRefName : null;
+  } catch {
+    return null;
+  }
+}
+
+function commitExists(repo, ref) {
+  try {
+    git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], repo);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The ref leaving the fewest commits to review, first on a tie; one holding all of `head` ranks last. */
+function closestRef(repo, head, refs) {
+  return refs
+    .filter((ref) => commitExists(repo, ref))
+    .map((ref) => ({ ref, ahead: Number(git(['rev-list', '--count', `${ref}..${head}`], repo)) }))
+    .sort((a, b) => (a.ahead || Infinity) - (b.ahead || Infinity))[0]?.ref;
+}
+
+/** `ref` as a local or `origin/` branch name, the two shapes Pyor handles. */
+function branchName(repo, ref) {
+  try {
+    const full = git(['rev-parse', '--verify', '--quiet', '--symbolic-full-name', ref], repo);
+    return /^refs\/(?:heads\/|remotes\/(?=origin\/))(.+)$/.exec(full)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/** `--base`, else the open PR's base, else `resolveBase`. */
+export function reviewBase(repo, head, argv, prBase = openPrBase) {
+  const joined = argv.find((arg) => arg.startsWith('--base='));
+  if (joined !== undefined || argv.includes('--base')) {
+    const requested = joined?.slice('--base='.length) ?? flag(argv, 'base');
+    const named = requested && branchName(repo, requested);
+    if (named) return named;
+    throw new Error(
+      requested
+        ? `--base ${requested} is not a local or origin branch. Fetch it, or check the name.`
+        : '--base needs a branch, like --base origin/parent-branch.',
+    );
+  }
+  const pr = prBase(repo);
+  const found = pr && pr !== head && closestRef(repo, head, [pr, `origin/${pr}`]);
+  return found || resolveBase(repo, head);
+}
+
 /** { repo, head } for the cwd, or throws a friendly message. */
 export function resolveRepoHead(cwd) {
   let repo, head;
@@ -178,7 +239,9 @@ export function reviewContextPath() {
  * orphaned on a dead session. Shaped as a canonical 8-4-4-4-12 uuid (the app's
  * deep-link parser requires exactly that; it doesn't check RFC version bits). */
 export function computeSessionId(repo, head, base) {
-  const h = createHash('sha256').update(`${repo}\0${head}\0${base}`).digest('hex');
+  // `x` and `origin/x` are one review: the picked ref can change between runs.
+  const name = base.replace(/^origin\//, '');
+  const h = createHash('sha256').update(`${repo}\0${head}\0${name}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 

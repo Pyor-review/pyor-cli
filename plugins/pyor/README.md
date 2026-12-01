@@ -27,6 +27,12 @@ review** in the [Pyor](https://pyor.review) desktop app, before a PR exists.
 Takes an optional grouping intent: `importance` (default), `walkthrough`, or
 `custom "<instruction>"`.
 
+The diff is measured against the branch's open PR base (read with the `gh` CLI),
+else the default branch, so a stacked PR is reviewed against its parent. Pass
+`--base <branch>` (local or `origin/`) to choose
+another. On a slow network, reading the PR can delay
+the start by up to 5 seconds.
+
 ## Skill
 
 `skills/pyor-review` is the same flow for any other agent (Codex, Cursor, Amp,
