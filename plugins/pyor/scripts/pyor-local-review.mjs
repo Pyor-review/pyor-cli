@@ -14,7 +14,7 @@
 // Usage:
 //   node pyor-local-review.mjs             open the review in Pyor
 //   node pyor-local-review.mjs --agent <a>  name the agent driving the session
-//   node pyor-local-review.mjs --base <ref> diff against this instead of the PR or default base
+//   node pyor-local-review.mjs --base <branch> diff against this instead of the PR or default base
 //   node pyor-local-review.mjs --print     print the deep link, do not open
 //   node pyor-local-review.mjs --selftest  run the built-in assertions
 

@@ -38,7 +38,7 @@ Only `git` and `node` are required on the PATH.
 - A grouping intent — `importance` (default), `walkthrough`, or
   `custom "<instruction>"`.
 - `plain` (or `fast`) — skip the AI and just open the diff.
-- `--base <ref>`: the branch to diff against, passed on to step 0 or 1. Leave
+- `--base <branch>`: the branch to diff against, passed on to step 0 or 1. Leave
   it out unless the user gives one, or you know the branch's parent (you
   branched it off another feature branch). Without it the base is the branch's
   open PR base (via `gh`), else the default branch.
@@ -48,7 +48,7 @@ Only `git` and `node` are required on the PATH.
 If the argument is `plain` or `fast`, skip the AI flow — open a plain review:
 
 ```bash
-pyor-local-review --agent <you> [--base <ref>]
+pyor-local-review --agent <you> [--base <branch>]
 ```
 
 If it rejects `--base`, relay its message and stop. If it exits non-zero saying Pyor is not installed, relay its message: the user
@@ -62,7 +62,7 @@ line, so park a `wait` on it (step 5) and answer what they send with `reply`
 ## 1. Prepare
 
 ```bash
-pyor-review prepare --intent <intent> [--custom "<text>"] [--base <ref>]
+pyor-review prepare --intent <intent> [--custom "<text>"] [--base <branch>]
 ```
 
 Parse the JSON on stdout.

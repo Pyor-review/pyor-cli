@@ -1,6 +1,6 @@
 ---
 description: Open the current branch's changes as an AI-reviewed local pre-PR review in Pyor (add `plain` to skip AI)
-argument-hint: "[importance | walkthrough | custom <instruction> | plain] [--base <ref>]"
+argument-hint: "[importance | walkthrough | custom <instruction> | plain] [--base <branch>]"
 allowed-tools: Task, Bash(node:*), Bash(git:*), Bash(mktemp:*), Write, Read
 ---
 
@@ -20,7 +20,7 @@ Arguments (optional):
   `custom "<instruction>"`. Example: `/pyor:review walkthrough`.
 - **`plain`** (or `fast`) — skip the AI panel and just open the diff for a quick
   read.
-- **`--base <ref>`**: the branch to diff against, passed on to step 0 or 1.
+- **`--base <branch>`**: the branch to diff against, passed on to step 0 or 1.
   Leave it out unless the user gives one, or you know the branch's parent (you
   branched it off another feature branch). Without it the base is the branch's
   open PR base (via `gh`), else the default branch.
@@ -31,7 +31,7 @@ If the argument is `plain` or `fast`, do NOT run the panel — just open a plain
 review:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-local-review.mjs" --agent claude [--base <ref>]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-local-review.mjs" --agent claude [--base <branch>]
 ```
 
 If it rejects `--base`, relay its message and stop. If it exits non-zero saying Pyor is not installed, relay its message: the user
@@ -45,7 +45,7 @@ panel. Otherwise, run the AI flow below in order.
 ## 1. Prepare
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" prepare --intent <intent> [--custom "<text>"] [--base <ref>]
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" prepare --intent <intent> [--custom "<text>"] [--base <branch>]
 ```
 
 Parse the JSON on stdout.

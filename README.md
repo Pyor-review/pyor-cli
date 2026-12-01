@@ -100,7 +100,7 @@ note), `ballot` (answer a panel vote), `status` (which reviews of this branch,
 or of repos below, have nothing listening). `pyor-local-review` is the
 plain, no-AI open.
 
-`prepare` and `pyor-local-review` take `--base <ref>`. Without it the base is
+`prepare` and `pyor-local-review` take `--base <branch>` (local or `origin/`). Without it the base is
 the branch's open PR base (read with the `gh` CLI), else the default branch.
 On a slow network, that read can delay the start by up to 5 seconds.
 
