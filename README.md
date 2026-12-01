@@ -100,6 +100,9 @@ note), `ballot` (answer a panel vote), `status` (which reviews here or below
 have nothing listening). `pyor-local-review` is the
 plain, no-AI open.
 
+`prepare` and `pyor-local-review` take `--base <ref>`. Without it the base is
+the branch's open PR base (read with the `gh` CLI), else the default branch.
+
 ## Development
 
 The scripts are self-contained and repo-agnostic, sharing

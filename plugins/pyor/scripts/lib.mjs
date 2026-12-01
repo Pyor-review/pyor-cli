@@ -45,6 +45,49 @@ export function resolveBase(repo, head) {
   return candidate ?? 'main';
 }
 
+/** The base branch of the branch's open PR, or null: no PR, no `gh`, or no
+ * network. */
+function openPrBase(repo) {
+  try {
+    const raw = execFileSync('gh', ['pr', 'view', '--json', 'baseRefName,state'], {
+      cwd: repo,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+    });
+    const pr = JSON.parse(raw);
+    return pr.state === 'OPEN' ? pr.baseRefName : null;
+  } catch {
+    return null;
+  }
+}
+
+function commitExists(repo, ref) {
+  try {
+    git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], repo);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The base a review diffs against: `--base` as typed, else the open PR's base
+ * (so a stacked branch diffs against its parent), else `resolveBase`. */
+export function reviewBase(repo, head, argv, prBase = openPrBase) {
+  if (argv.includes('--base')) {
+    const requested = flag(argv, 'base');
+    if (requested && commitExists(repo, requested)) return requested;
+    throw new Error(
+      requested
+        ? `--base ${requested} is not a branch or commit in this repo. Fetch it, or check the name.`
+        : '--base needs a branch or commit, like --base origin/parent-branch.',
+    );
+  }
+  const pr = prBase(repo);
+  const found = pr && pr !== head && [pr, `origin/${pr}`].find((ref) => commitExists(repo, ref));
+  return found || resolveBase(repo, head);
+}
+
 /** { repo, head } for the cwd, or throws a friendly message. */
 export function resolveRepoHead(cwd) {
   let repo, head;
