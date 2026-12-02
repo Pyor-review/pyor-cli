@@ -20,6 +20,9 @@
 //   status   → which of this branch's reviews are missing a listener, so a new
 //              or compacted session can re-arm (the SessionStart hook), and
 //              whether notes sit unclaimed (the UserPromptSubmit hook).
+//   own      → PreToolUse/PostToolUse hook: record the Claude session that runs
+//              `open` or `wait` on a review as its owner, so the hooks above
+//              speak only to it.
 //
 // The agent orchestrates: prepare → open → (generate aids, progress after each
 // reviewer) → open --aids → wait. See claude-commands/review.md.
@@ -443,17 +446,25 @@ function waiterIsMine(session, channel) {
 const OPEN_REVIEW_MS = 7 * 24 * 60 * 60_000;
 
 /** Reviews needing a wait: the checked-out branch's, plus any in repos below the cwd.
- * `--hook` prints SessionStart context, or nothing when there is none.
- * `--prompt-hook` prints UserPromptSubmit context only for reviewer notes
- * sitting in the inbox with no notes listener to take them. */
+ * `--hook` prints SessionStart context and `--prompt-hook` UserPromptSubmit
+ * context, each scoped to the Claude session named in the hook's stdin, or
+ * nothing when there is none. */
 function status(argv) {
-  const reviews = openReviews(process.cwd());
+  const hook = argv.includes('--hook') ? 'start' : argv.includes('--prompt-hook') ? 'prompt' : undefined;
+  const input = hook ? hookInput() : {};
+  const asker = input.session_id;
+  const reviews = openReviews(process.cwd(), asker);
+  if (!hook) {
+    out({ ok: true, reviews });
+    return;
+  }
   const script = process.argv[1];
   const rearm = (r, channel) => `\`node "${script}" wait --session ${r.session}${channel === 'votes' ? ' --votes' : ''}\``;
-  if (argv.includes('--prompt-hook')) {
-    const stranded = reviews.filter((r) => r.notesWaiting && r.rearm.includes('notes'));
-    if (stranded.length === 0) return;
-    const lines = stranded.map((r) => `- ${r.repo} on ${r.head}: ${rearm(r, 'notes')}`);
+  const stranded = (r) => r.notesWaiting && r.rearm.includes('notes');
+  if (hook === 'prompt') {
+    const mine = reviews.filter((r) => stranded(r) && r.owner != null && r.owner === asker);
+    if (mine.length === 0) return;
+    const lines = mine.map((r) => `- ${r.repo} on ${r.head}: ${rearm(r, 'notes')}`);
     process.stdout.write(
       `Pyor reviewer notes are waiting with nothing listening:\n${lines.join('\n')}\n` +
         'Before anything else, run each command as its own background command. It returns the notes at once: ' +
@@ -462,12 +473,20 @@ function status(argv) {
     );
     return;
   }
-  if (!argv.includes('--hook')) {
-    out({ ok: true, reviews });
+  if (input.source !== 'resume' && input.source !== 'compact') {
+    // A fresh session re-arms nothing: it only hears of notes left on this branch.
+    const left = reviews.filter((r) => r.onBranch && stranded(r));
+    if (left.length === 0) return;
+    process.stdout.write(
+      left
+        .map((r) => `Pyor: reviewer notes are waiting on the review of ${r.head} (session ${r.session}). The user can ask this session to pick that review up.\n`)
+        .join(''),
+    );
     return;
   }
-  if (reviews.length === 0) return;
-  const lines = reviews.map(
+  const mine = reviews.filter((r) => r.owner == null || r.owner === asker);
+  if (mine.length === 0) return;
+  const lines = mine.map(
     (r) =>
       `- ${r.session}: ${r.repo} on ${r.head}${r.notesWaiting ? ', reviewer notes waiting' : ''}. ` +
       `Re-arm: ${r.rearm.map((c) => rearm(r, c)).join(' and ')}`,
@@ -480,14 +499,47 @@ function status(argv) {
   );
 }
 
-function openReviews(cwd) {
+/** Claude Code pipes hook input as JSON on stdin; a hand-run status has none. */
+function hookInput() {
+  if (process.stdin.isTTY) return {};
+  try {
+    return JSON.parse(fs.readFileSync(0, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+const OWNING_COMMAND = /pyor-(?:ai-)?review(?:\.mjs)?["']?\s+(?:open|wait)\b[\s\S]*?--session[=\s]+["']?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/g;
+
+/** PostToolUse on Bash: the Claude session that runs `open` or `wait` on a
+ * review owns it, so only that session is told to re-arm it or claim its notes. */
+function own() {
+  const { session_id: owner, tool_input: toolInput } = hookInput();
+  const command = toolInput?.command;
+  if (typeof owner !== 'string' || typeof command !== 'string') return;
+  for (const [, session] of command.matchAll(OWNING_COMMAND)) setOwner(session, owner);
+}
+
+function setOwner(session, owner) {
+  try {
+    const record = JSON.parse(fs.readFileSync(reviewPath(session), 'utf8'));
+    if (record.owner === owner) return;
+    fs.writeFileSync(reviewPath(session), JSON.stringify({ ...record, owner }));
+  } catch {
+    // no record (the review was never opened from this machine): nothing to own
+  }
+}
+
+/** Reviews below the cwd, as the session `asker` sees them. `onBranch` marks
+ * the checked-out branch's own review. */
+function openReviews(cwd, asker) {
   const root = realpathOr(cwd);
   const here = checkoutOf(cwd);
   return listReviews()
     .filter((r) =>
       r.repo === here?.repo ? !here.head || r.head === here.head : r.repo.startsWith(root + path.sep),
     )
-    .map((r) => ({ ...r, ...reviewState(r.session) }))
+    .map((r) => ({ ...r, onBranch: r.repo === here?.repo && here.head != null, ...reviewState(r.session, { owner: r.owner, asker }) }))
     .filter((r) => r.open)
     .map(({ open, ...r }) => r);
 }
@@ -503,16 +555,17 @@ function checkoutOf(cwd) {
   }
 }
 
-/** Recorded reviews, pruning those closed with nothing listening. */
+/** Recorded reviews, pruning those idle a week with nothing listening or waiting. */
 function listReviews() {
   const dir = path.dirname(reviewPath('x'));
   const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
   return names.flatMap((name) => {
     const file = path.join(dir, name);
     try {
-      const { session, repo, head } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const { session, repo, head, owner } = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!session || !repo) return [];
-      if (CHANNELS.some((c) => waiterAlive(session, c)) || reviewState(session).open) return [{ session, repo, head }];
+      const { notesWaiting, recent } = reviewState(session);
+      if (CHANNELS.some((c) => waiterAlive(session, c)) || notesWaiting || recent) return [{ session, repo, head, owner }];
       fs.rmSync(file, { force: true });
       return [];
     } catch {
@@ -530,18 +583,19 @@ function realpathOr(p) {
 }
 
 /** Open = a listener (`notes` or `votes`) is missing, and notes wait in the
- * inbox or the review saw activity (opened, or a wait listening) within the
- * last week. `rearm` names the missing listeners. The app never says a review
+ * inbox, or the review saw activity (opened, or a wait listening) within the
+ * last week and `asker` owns it. A review with no owner recorded counts as
+ * anyone's. `rearm` names the missing listeners. The app never says a review
  * closed, so age is the only end. */
-function reviewState(session) {
+function reviewState(session, { owner, asker } = {}) {
   const notesWaiting = fs.existsSync(inboxPath(session));
   const recent = [...CHANNELS.map((c) => waiterPath(session, c)), reviewPath(session), aidsPath(session)].some((file) => {
     const stat = fs.statSync(file, { throwIfNoEntry: false });
     return stat != null && Date.now() - stat.mtimeMs < OPEN_REVIEW_MS;
   });
   const rearm = CHANNELS.filter((c) => !waiterAlive(session, c));
-  const open = rearm.length > 0 && (notesWaiting || recent);
-  return { open, notesWaiting, rearm };
+  const open = rearm.length > 0 && (notesWaiting || (recent && (owner == null || owner === asker)));
+  return { open, notesWaiting, recent, rearm };
 }
 
 /** A live wait on a channel (this session's, or another one's on the same
@@ -696,9 +750,9 @@ async function selftest() {
     const deadPid = String(2 ** 31 - 1);
     const old = new Date(Date.now() - OPEN_REVIEW_MS - 1000);
     fs.writeFileSync(waiterPath(ws), deadPid);
-    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false, rearm: ['notes', 'votes'] });
+    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false, recent: true, rearm: ['notes', 'votes'] });
     fs.writeFileSync(waiterPath(ws), String(process.pid));
-    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false, rearm: ['votes'] });
+    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false, recent: true, rearm: ['votes'] });
     fs.writeFileSync(waiterPath(ws, 'votes'), String(process.pid));
     assert.equal(reviewState(ws).open, false);
     fs.writeFileSync(waiterPath(ws), deadPid);
@@ -707,7 +761,7 @@ async function selftest() {
     fs.utimesSync(waiterPath(ws, 'votes'), old, old);
     assert.equal(reviewState(ws).open, false);
     fs.writeFileSync(inboxPath(ws), '{}');
-    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: true, rearm: ['notes', 'votes'] });
+    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: true, recent: false, rearm: ['notes', 'votes'] });
     assert.equal(reviewState(computeSessionId('/selftest', 'b/none', 'main')).open, false);
     // A review recorded in a repo below the cwd is found from the parent folder,
     // not from a sibling that shares its prefix, and is pruned once stale.
@@ -885,27 +939,60 @@ async function listenerTests(sandbox, deadPid) {
     assert.equal((await first.done).status, 'superseded');
     assert.equal(keep.child.exitCode, null);
 
-    // UserPromptSubmit speaks only for notes stranded with no notes listener.
+    // Hooks speak for the Claude session that owns a review, read off stdin.
     const repo = path.join(fs.realpathSync(sandbox), 'hooked');
     fs.mkdirSync(repo);
     git(['init', '-qb', 'feature'], repo);
     git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '--no-verify', '-qm', 'c'], repo);
+    const run = (args, input = {}, cwd = repo) =>
+      spawnSync(process.execPath, [script, ...args], { cwd, input: JSON.stringify(input), encoding: 'utf8' }).stdout;
+    const start = (source, session_id = 'me') => run(['status', '--hook'], { session_id, source });
+    const prompt = (session_id = 'me') => run(['status', '--prompt-hook'], { session_id, prompt: 'hi' });
     const hs = computeSessionId(repo, 'feature', 'main');
-    recordReview({ session: hs, repo, head: 'feature' });
-    const hook = (arg) => spawnSync(process.execPath, [script, 'status', arg], { cwd: repo, encoding: 'utf8' }).stdout;
     const rearmNotes = new RegExp(`wait --session ${hs}\x60`);
+    recordReview({ session: hs, repo, head: 'feature' });
     fs.writeFileSync(waiterPath(hs), deadPid);
-    assert.equal(hook('--prompt-hook'), '', 'no notes waiting');
-    assert.match(hook('--hook'), rearmNotes);
+    // No owner recorded: resume re-arms as before, startup stays quiet without notes.
+    assert.match(start('resume', 'anyone'), rearmNotes);
+    assert.equal(start('startup'), '');
+    assert.equal(prompt('anyone'), '', 'an unowned review is never claimed from a prompt');
+    // Running `open` or `wait` on it takes ownership; a later `open` elsewhere takes it over.
+    const own = (session_id, command) => run(['own'], { session_id, tool_name: 'Bash', tool_input: { command } });
+    own('me', `node "/p/scripts/pyor-ai-review.mjs" open \\\n  --session ${hs} --repo "${repo}" --head feature --base main`);
+    assert.equal(JSON.parse(fs.readFileSync(reviewPath(hs), 'utf8')).owner, 'me');
+    own('other', `node /p/scripts/pyor-ai-review.mjs reply --session ${hs} --comment c --addressed`);
+    assert.equal(JSON.parse(fs.readFileSync(reviewPath(hs), 'utf8')).owner, 'me', 'reply does not take ownership');
+    own('other', `pyor-review wait --session=${hs} --votes`);
+    assert.equal(JSON.parse(fs.readFileSync(reviewPath(hs), 'utf8')).owner, 'other');
+    own('me', `node "/p/scripts/pyor-ai-review.mjs" wait --session ${hs}`);
+    // A recent review with no notes is listed for its owner only.
+    assert.match(start('resume'), rearmNotes);
+    assert.match(start('compact'), rearmNotes);
+    assert.equal(start('resume', 'other'), '', "another session's review is not re-armed");
+    assert.equal(start('startup'), '');
+    assert.deepEqual(JSON.parse(run(['status'])).reviews, [], 'a hand-run status lists only reviews with notes waiting');
+    assert.equal(prompt(), '', 'no notes waiting');
+    // Notes waiting with no notes listener.
     fs.writeFileSync(inboxPath(hs), '{}');
-    const prompt = hook('--prompt-hook');
-    assert.match(prompt, rearmNotes);
-    assert.doesNotMatch(prompt, /--votes/);
+    assert.match(prompt(), rearmNotes);
+    assert.doesNotMatch(prompt(), /--votes/);
+    assert.equal(prompt('other'), '', "another session's notes are never claimed");
+    assert.doesNotMatch(start('resume', 'other'), /wait --session/);
+    for (const source of ['startup', 'clear', 'fork', undefined]) {
+      const heads = start(source, 'other');
+      assert.match(heads, /reviewer notes are waiting on the review of feature/);
+      assert.doesNotMatch(heads, /wait --session/, `${source} re-arms nothing`);
+      assert.equal(heads.trim().split('\n').length, 1);
+    }
+    assert.equal(run(['status', '--hook'], { session_id: 'other', source: 'startup' }, path.dirname(repo)), '',
+      'no heads-up from a parent folder');
+    // A live notes listener will take them; SessionStart still re-arms votes for the owner.
     fs.writeFileSync(waiterPath(hs), String(process.pid));
-    assert.equal(hook('--prompt-hook'), '', 'a live notes listener will take them');
-    const start = hook('--hook');
-    assert.match(start, new RegExp(`wait --session ${hs} --votes`), 'SessionStart still re-arms votes');
-    assert.doesNotMatch(start, rearmNotes);
+    assert.equal(prompt(), '');
+    assert.equal(start('startup', 'other'), '');
+    const resumed = start('resume');
+    assert.match(resumed, new RegExp(`wait --session ${hs} --votes`));
+    assert.doesNotMatch(resumed, rearmNotes);
   } finally {
     children.forEach((c) => c.kill());
   }
@@ -922,9 +1009,10 @@ else if (cmd === 'reply') reply(argv);
 else if (cmd === 'ballot') ballot(argv);
 else if (cmd === 'wait') await wait(argv);
 else if (cmd === 'status') status(argv);
+else if (cmd === 'own') own();
 else {
   process.stderr.write(
-    'usage: pyor-ai-review.mjs prepare|open|progress|wait|reply|ballot|status|skip-update|--selftest\n',
+    'usage: pyor-ai-review.mjs prepare|open|progress|wait|reply|ballot|status|own|skip-update|--selftest\n',
   );
   process.exitCode = 1;
 }

@@ -259,10 +259,13 @@ bounded wait.
 
 A restart ends the listeners. At the start of a new session, run
 `pyor-review status`. It lists the `reviews` with a listener missing, for this
-branch or any repo below the current folder; each one's `rearm` names the
-missing listeners (`notes` is `wait`, `votes` is `wait --votes`). Re-arm them
-on its `session` before anything else. (The Claude Code plugin's SessionStart
-hook runs this for you and says so in the session context; act on it first.)
+branch or any repo below the current folder: those with notes waiting, plus
+recent ones opened from an agent the plugin doesn't track. Each one's `rearm`
+names the missing listeners (`notes` is `wait`, `votes` is `wait --votes`).
+Re-arm them on its `session` before anything else. (The Claude Code plugin's
+hooks do this per Claude session instead: a review belongs to the session that
+ran `open` or `wait` on it, only that session is told to re-arm it on resume,
+and a brand-new session only hears of notes waiting on its own branch.)
 
 ## 6. Reply to each note
 

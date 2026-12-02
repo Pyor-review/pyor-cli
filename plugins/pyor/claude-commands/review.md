@@ -262,12 +262,20 @@ running.
   this one stepped aside: do **not** re-arm it. A `wait` and a `wait --votes`
   never supersede each other.
 
-A restart ends both listeners. When a session starts and a listener is missing
-on a review of this branch, or of any repo below the session's folder, the
-plugin's SessionStart hook lists the review with the re-arm command for each
-missing listener: run those first thing. If reviewer notes are waiting with
-nothing listening when the user sends a prompt, the plugin's UserPromptSubmit
-hook says so: re-arm `wait` and handle the notes before the prompt.
+A restart ends both listeners. The Claude session that runs `open` or `wait`
+on a review owns it (the plugin records this), and only the owner is told to
+re-arm it:
+
+- When the owning session resumes or compacts with a listener missing, the
+  SessionStart hook lists the review with the re-arm command for each missing
+  listener: run those first thing. Reviews opened before ownership was recorded
+  are listed for any resumed session, as before.
+- When reviewer notes are waiting on a review this session owns and nothing is
+  listening, the UserPromptSubmit hook says so when the user sends a prompt:
+  re-arm `wait` and handle the notes before the prompt.
+- A brand-new session re-arms nothing. If notes are waiting on the checked-out
+  branch's review, the hook adds one line saying so. Mention it, and pick the
+  review up (park the listeners on that session) only if the user asks.
 
 Because `sessionId` is stable per review (step 1), re-running `prepare` mid-flow
 (e.g. after fixing a launch issue) does **not** orphan a parked `wait` — it's the
