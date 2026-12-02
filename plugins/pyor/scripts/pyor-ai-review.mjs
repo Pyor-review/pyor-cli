@@ -292,6 +292,8 @@ function takeNotes(session) {
   try {
     const raw = fs.readFileSync(claimed, 'utf8');
     fs.rmSync(claimed, { force: true });
+    // Newer than the lease until the next wait polls: the app reads "the session is on these notes".
+    fs.writeFileSync(`${file}.taken`, '');
     return { status: 'received', feedback: JSON.parse(raw) };
   } catch {
     // not there, or unreadable: leave a corrupt claim behind rather than
@@ -926,6 +928,8 @@ async function listenerTests(sandbox, deadPid) {
     const got = await notes.done;
     assert.equal(got.status, 'received', 'neither listener superseded the other');
     assert.equal(got.feedback.commentsMarkdown, 'n');
+    const mtime = (f) => fs.statSync(f).mtimeMs;
+    assert.ok(mtime(`${inboxPath(ls)}.taken`) >= mtime(waiterPath(ls)), 'the take is stamped after the last poll');
     // Once a `--votes` listener has run here, a plain wait leaves votes alone,
     // even while none is parked.
     const held = park(ls);
