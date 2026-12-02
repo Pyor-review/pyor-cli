@@ -207,27 +207,36 @@ save it. With it off, each note has its own **Send to Claude** button.
 
 ## 5. Wait for feedback (park)
 
-Run `wait` **as a background command** (`run_in_background: true`). It blocks
-until the user's notes arrive, then exits with them — the task-completion
-notification wakes you the instant they send, so you can do other work meanwhile
-without babysitting a poll.
+Park **two listeners**, each **as its own background command**
+(`run_in_background: true`): `wait` for the reviewer's notes, and
+`wait --votes` for vote requests from Pyor's review panel. Each blocks until
+its kind of message arrives, then exits with it. The task-completion
+notification wakes you the instant one lands, so you can do other work
+meanwhile without babysitting a poll. Two listeners, so that a vote never ends
+the one holding the reviewer's notes.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" wait --session <sessionId>
 ```
 
-It holds with **no deadline** — a review is read on human time, and the wait is
-free while it idles. Pass `--timeout <seconds>` if you want a bounded one.
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" wait --session <sessionId> --votes
+```
 
-- `status:"received"` — present the returned `feedback` (its `commentsMarkdown`
-  is reviewer notes to address), act on them as the user directs, answer each one
-  with `reply` (step 6), and then **park a fresh `wait` on the same
-  `sessionId`** — the reviewer is usually still reading, and their next note has
-  nowhere to land without it.
-- `status:"vote"` — Pyor's review panel ran beside you, and asks you to vote
-  on the merged hints, as each of its reviewers does. `vote.ask` holds the
-  instruction and the findings. Judge them yourself, against the code you
-  already know. Vote once on every index listed
+Both hold with **no deadline**. A review is read on human time, and a wait is
+free while it idles. Pass `--timeout <seconds>` if you want a bounded one.
+When you re-park, re-park only the listener that returned; the other is still
+running.
+
+- `status:"received"` (from `wait`) — present the returned `feedback` (its
+  `commentsMarkdown` is reviewer notes to address), act on them as the user
+  directs, answer each one with `reply` (step 6), and then **park a fresh
+  `wait` on the same `sessionId`**. The reviewer is usually still reading, and
+  their next note has nowhere to land without it.
+- `status:"vote"` (from `wait --votes`) — Pyor's review panel ran beside you,
+  and asks you to vote on the merged hints, as each of its reviewers does.
+  `vote.ask` holds the instruction and the findings. Judge them yourself,
+  against the code you already know. Vote once on every index listed
   in `<vote-on>`. Write the ballot to a temp file with your file tool, shaped
   `{ "votes": [ { "index": 0, "vote": "AGREE", "duplicateOf": null, "comment": "why" } ] }`
   (`vote` is `AGREE`, `DISAGREE` or `DUPLICATE`; a `DUPLICATE` sets
@@ -238,22 +247,36 @@ free while it idles. Pass `--timeout <seconds>` if you want a bounded one.
   ```
 
   If `ballot` says what is wrong with the file, fix it and send it again; if it
-  says the vote is no longer open, drop it. Then park a fresh `wait`. A
-  one-line mention is enough: the vote is part of the review the user already
-  started.
-- `status:"pending"` — only possible when you passed `--timeout`. Re-arm another
-  background `wait` on the same `sessionId`. Comments are buffered on disk, so
-  even if no `wait` was in flight when they sent, the next `wait` returns them
-  immediately — if the user says they sent comments and you didn't react, just
-  run `wait` again.
-- `status:"superseded"` — a newer `wait` on the same `sessionId` took over (a
-  re-run, or another session on this branch). Only one `wait` consumes a
-  session's notes, so this one stepped aside: do **not** re-arm it.
+  says the vote is no longer open, drop it. Then park a fresh `wait --votes`.
+  A one-line mention is enough: the vote is part of the review the user
+  already started. If a plain `wait` ever returns a vote (no `--votes`
+  listener ran on this review in the last half hour), ballot it the same way,
+  then park both listeners.
+- `status:"pending"` — only possible when you passed `--timeout`. Re-park the
+  listener that returned it on the same `sessionId`. Comments are buffered on
+  disk, so even if no `wait` was in flight when they sent, the next `wait`
+  returns them immediately. If the user says they sent comments and you didn't
+  react, run `wait` again.
+- `status:"superseded"` — a newer listener of the same kind on the same
+  `sessionId` took over (a re-run, or another session on this branch). Only one
+  `wait` consumes a session's notes and only one `wait --votes` its votes, so
+  this one stepped aside: do **not** re-arm it. A `wait` and a `wait --votes`
+  never supersede each other.
 
-A restart ends the parked `wait`. When a session starts and nothing is listening
-on a review of this branch, or of any repo below the session's folder, the
-plugin's SessionStart hook lists it in the session context: when it does,
-re-arm a `wait` on each listed session first thing.
+A restart ends both listeners. The Claude session that runs `open` or `wait`
+on a review owns it (the plugin records this), and only the owner is told to
+re-arm it:
+
+- When the owning session resumes or compacts with a listener missing, the
+  SessionStart hook lists the review with the re-arm command for each missing
+  listener: run those first thing. A review with no owner recorded is listed
+  for any resumed session.
+- When reviewer notes are waiting on a review this session owns and nothing is
+  listening, the UserPromptSubmit hook says so when the user sends a prompt:
+  re-arm `wait` and handle the notes before the prompt.
+- A brand-new session re-arms nothing. If notes are waiting on the checked-out
+  branch's review, the hook adds one line saying so. Mention it, and pick the
+  review up (park the listeners on that session) only if the user asks.
 
 Because `sessionId` is stable per review (step 1), re-running `prepare` mid-flow
 (e.g. after fixing a launch issue) does **not** orphan a parked `wait` — it's the

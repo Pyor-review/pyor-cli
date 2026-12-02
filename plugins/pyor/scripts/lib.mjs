@@ -251,9 +251,16 @@ export function reviewPath(sessionId) {
   return path.join(pyorDir(), 'reviews', `${sessionId}.json`);
 }
 
+/** Keeps the owner the plugin's hook recorded: a re-open from the same Claude session must not drop it. */
 export function recordReview({ session, repo, head, agent }) {
+  let owner;
+  try {
+    owner = JSON.parse(fs.readFileSync(reviewPath(session), 'utf8')).owner;
+  } catch {
+    // first open
+  }
   fs.mkdirSync(path.dirname(reviewPath(session)), { recursive: true });
-  fs.writeFileSync(reviewPath(session), JSON.stringify({ session, repo, head, agent }));
+  fs.writeFileSync(reviewPath(session), JSON.stringify({ session, repo, head, agent, owner }));
 }
 
 /** The agent `open` named for this session, so its replies carry that name. */
