@@ -212,10 +212,19 @@ note reaches you the moment they save it. With it off, each note has its own
 pyor-review wait --session <sessionId>
 ```
 
-Run this **as a background command** if your harness supports it — it blocks
-until the user's notes arrive, and its exit is the signal that wakes you with
-them. It holds with **no deadline**; pass `--timeout <seconds>` if you want a
-bounded wait. If you can't run background commands, run it in the foreground.
+```bash
+pyor-review wait --session <sessionId> --votes
+```
+
+If your harness runs background commands, run **both**, each as its own
+background command. `wait` blocks until the user's notes arrive and
+`wait --votes` until Pyor's review panel asks for a vote; each one's exit is
+the signal that wakes you. Two listeners, so that a vote never ends the one
+holding the reviewer's notes. When you re-park, re-park only the listener that
+returned. If you can't run background commands, run only `wait`, in the
+foreground: while no `wait --votes` is alive, `wait` returns vote requests too.
+Both hold with **no deadline**; pass `--timeout <seconds>` if you want a
+bounded wait.
 
 - `status:"received"` — present the returned `feedback.commentsMarkdown`, act on
   it as the user directs, reply to each note (step 6), then **park a fresh
@@ -235,21 +244,24 @@ bounded wait. If you can't run background commands, run it in the foreground.
   ```
 
   If `ballot` says what is wrong with the file, fix it and send it again; if it
-  says the vote is no longer open, drop it. Then park a fresh `wait`. A
-  one-line mention is enough: the vote is part of the review the user already
-  started.
-- `status:"pending"` — only when you passed `--timeout`. Re-run `wait` to keep
-  listening, or stop if the user is done. Comments are buffered on disk, so a
-  send while no `wait` is running is picked up by the next `wait` on the same
-  (deterministic) session.
-- `status:"superseded"` — a newer `wait` on the same session took over (a
-  re-run, or another agent session on this branch). Only one `wait` consumes a
-  session's notes, so this one stepped aside: do not re-arm it.
+  says the vote is no longer open, drop it. Then re-park the listener that
+  returned the vote. A one-line mention is enough: the vote is part of the
+  review the user already started.
+- `status:"pending"` — only when you passed `--timeout`. Re-park the listener
+  that returned it, or stop if the user is done. Comments are buffered on disk,
+  so a send while no `wait` is running is picked up by the next `wait` on the
+  same (deterministic) session.
+- `status:"superseded"` — a newer listener of the same kind on the same session
+  took over (a re-run, or another agent session on this branch). Only one
+  `wait` consumes a session's notes and only one `wait --votes` its votes, so
+  this one stepped aside: do not re-arm it. A `wait` and a `wait --votes` never
+  supersede each other.
 
-A restart ends a parked `wait`. At the start of a new session, run
-`pyor-review status`. It lists the `reviews` nothing is listening on, for this
-branch or any repo below the current folder: re-arm a `wait` on each one's
-`session` before anything else. (The Claude Code plugin's SessionStart
+A restart ends the listeners. At the start of a new session, run
+`pyor-review status`. It lists the `reviews` with a listener missing, for this
+branch or any repo below the current folder; each one's `rearm` names the
+missing listeners (`notes` is `wait`, `votes` is `wait --votes`). Re-arm them
+on its `session` before anything else. (The Claude Code plugin's SessionStart
 hook runs this for you and says so in the session context; act on it first.)
 
 ## 6. Reply to each note

@@ -95,9 +95,9 @@ Subcommands: `prepare` (resolve repo/head/base + a deterministic session id +
 revision + the exported review context), `open` (fire the deep link: at once
 on a live review, then again with the finished aids), `progress` (stream hints
 into the live review while the panel works), `wait` (park for "Send to Claude"
-feedback, and for a vote request from Pyor's review panel), `reply` (answer a
-note), `ballot` (answer a panel vote), `status` (which reviews of this branch,
-or of repos below, have nothing listening). `pyor-local-review` is the
+feedback; `wait --votes` parks for a vote request from Pyor's review panel),
+`reply` (answer a note), `ballot` (answer a panel vote), `status` (which
+reviews of this branch, or of repos below, are missing a listener). `pyor-local-review` is the
 plain, no-AI open.
 
 `prepare` and `pyor-local-review` take `--base <branch>` (local or `origin/`). Without it the base is

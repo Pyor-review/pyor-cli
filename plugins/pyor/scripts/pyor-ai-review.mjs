@@ -12,11 +12,14 @@
 //   progress → stream a reviewer's hints into that live file, or mark the
 //              review failed, while the panel is still working.
 //   wait     → park, polling ~/.pyor/inbox/<session>.json for the comments the
-//              reviewer sends back, and print them once they arrive. Also
-//              returns a panel vote request Pyor asks of the session.
+//              reviewer sends back, and print them once they arrive.
+//              `--votes` parks for a panel vote request Pyor asks of the
+//              session instead; plain `wait` takes those too while no
+//              `--votes` listener is alive.
 //   ballot   → answer that vote request.
-//   status   → whether this branch's review is still open, so a new or
-//              compacted session can re-arm its wait (the SessionStart hook).
+//   status   → which of this branch's reviews are missing a listener, so a new
+//              or compacted session can re-arm (the SessionStart hook), and
+//              whether notes sit unclaimed (the UserPromptSubmit hook).
 //
 // The agent orchestrates: prepare → open → (generate aids, progress after each
 // reviewer) → open --aids → wait. See claude-commands/review.md.
@@ -53,6 +56,7 @@ import {
   recordedAgent,
 } from './lib.mjs';
 import { randomUUID } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
 
 
 function out(obj) {
@@ -220,10 +224,15 @@ async function wait(argv) {
     process.exitCode = 1;
     return;
   }
-  // Meant to run as a BACKGROUND command (see review.md step 4): it blocks until
+  // Meant to run as a BACKGROUND command (see review.md step 5): it blocks until
   // the user clicks "Send to Claude", then exits with the feedback — the
   // harness's task-completion notification IS the push that wakes the agent, no
   // babysitting.
+  //
+  // `--votes` listens for panel vote requests only, under a lease of its own,
+  // so a vote ends that listener and never the one holding the reviewer's
+  // notes. Plain `wait` takes votes too while no `--votes` listener is alive,
+  // so an agent that parks just one still answers the panel.
   //
   // Waits with NO deadline by default. A review is read on human time: a
   // deadline only ever fired on a reviewer who was still reading, and its exit
@@ -232,44 +241,23 @@ async function wait(argv) {
   // means no limit). The poll idles at one `stat` per interval, and the process
   // dies with the shell that owns it.
   const timeoutMs = parseTimeout(flag(argv, 'timeout'));
-  const file = inboxPath(session);
+  const channel = argv.includes('--votes') ? 'votes' : 'notes';
   const started = Date.now();
-  claimWaiter(session);
+  claimWaiter(session, channel);
   for (;;) {
-    // One consumer per session. A wait parked earlier (a re-run, or another
+    // One consumer per channel. A wait parked earlier (a re-run, or another
     // session on the same branch: the id is deterministic) would otherwise
     // swallow the next payload and the reviewer's note would reach nobody.
-    if (!waiterIsMine(session)) {
+    if (!waiterIsMine(session, channel)) {
       out({ ok: true, status: 'superseded' });
       return;
     }
-    touchWaiter(session);
-    const vote = openVote(session, claim(votePath(session)));
-    if (vote) {
-      out({ ok: true, status: 'vote', vote });
+    touchWaiter(session, channel);
+    const takesVotes = channel === 'votes' || !waiterAlive(session, 'votes');
+    const result = (takesVotes && takeVote(session)) || (channel === 'notes' && takeNotes(session));
+    if (result) {
+      out({ ok: true, ...result });
       return;
-    }
-    // Claim by rename before reading. The app writes the inbox atomically, but
-    // read-then-delete still lets a second delivery land between the two and
-    // be removed unread. Renaming takes the payload out of the path the app
-    // publishes to, so the next one starts a fresh file.
-    const claimed = `${file}.claimed`;
-    try {
-      fs.renameSync(file, claimed);
-    } catch {
-      // nothing queued yet
-    }
-    try {
-      const raw = fs.readFileSync(claimed, 'utf8');
-      fs.rmSync(claimed, { force: true });
-      out({ ok: true, status: 'received', feedback: JSON.parse(raw) });
-      return;
-    } catch {
-      // not there, or unreadable: leave a corrupt claim behind rather than
-      // dropping feedback that exists nowhere else.
-      if (fs.existsSync(claimed)) {
-        fs.renameSync(claimed, `${file}.corrupt`);
-      }
     }
     if (timeoutMs > 0 && Date.now() - started >= timeoutMs) {
       out({ ok: true, status: 'pending' });
@@ -279,8 +267,37 @@ async function wait(argv) {
   }
 }
 
-/** Take a file the app publishes by renaming it out of its path, then read it.
- * Undefined when nothing is there; null when what was there did not parse. */
+function takeVote(session) {
+  const vote = openVote(session, claim(votePath(session)));
+  return vote ? { status: 'vote', vote } : undefined;
+}
+
+function takeNotes(session) {
+  // Claim by rename before reading. The app writes the inbox atomically, but
+  // read-then-delete still lets a second delivery land between the two and
+  // be removed unread. Renaming takes the payload out of the path the app
+  // publishes to, so the next one starts a fresh file.
+  const file = inboxPath(session);
+  const claimed = `${file}.claimed`;
+  try {
+    fs.renameSync(file, claimed);
+  } catch {
+    // nothing queued yet
+  }
+  try {
+    const raw = fs.readFileSync(claimed, 'utf8');
+    fs.rmSync(claimed, { force: true });
+    return { status: 'received', feedback: JSON.parse(raw) };
+  } catch {
+    // not there, or unreadable: leave a corrupt claim behind rather than
+    // dropping feedback that exists nowhere else.
+    if (fs.existsSync(claimed)) {
+      fs.renameSync(claimed, `${file}.corrupt`);
+    }
+    return undefined;
+  }
+}
+
 /** A claimed vote request, kept open with the indexes it asks about so `ballot`
  * can refuse an incomplete ballot. A malformed request is dropped: the app then
  * counts the session as sitting the vote out. */
@@ -308,6 +325,8 @@ function ballotProblem(votes, open) {
   return undefined;
 }
 
+/** Take a file the app publishes by renaming it out of its path, then read it.
+ * Undefined when nothing is there; null when what was there did not parse. */
 function claim(file) {
   const claimed = `${file}.claimed`;
   try {
@@ -382,25 +401,29 @@ function ballot(argv) {
   out({ ok: true, votes: normalized.length });
 }
 
-/** The waiter lease: the pid of the one `wait` allowed to consume this
- * session's inbox. The newest wait always takes it, so a stale one (its session
- * closed, or the command re-run) steps aside instead of competing. It outlives
- * its wait on purpose: `status` reads it as "this review was being listened to". */
-function waiterPath(session) {
-  return `${inboxPath(session)}.waiter`;
+/** The waiter lease: the pid of the one `wait` allowed to consume a channel,
+ * `notes` (the inbox) or `votes` (panel vote requests). The newest wait on a
+ * channel always takes it, so a stale one (its session closed, or the command
+ * re-run) steps aside instead of competing. It outlives its wait on purpose:
+ * `status` reads it as "this review was being listened to", and the app reads
+ * the notes lease to show whether the session is listening. */
+function waiterPath(session, channel = 'notes') {
+  return `${channel === 'votes' ? votePath(session) : inboxPath(session)}.waiter`;
 }
 
-function claimWaiter(session) {
-  fs.mkdirSync(path.dirname(waiterPath(session)), { recursive: true });
-  fs.writeFileSync(waiterPath(session), String(process.pid));
+const CHANNELS = ['notes', 'votes'];
+
+function claimWaiter(session, channel) {
+  fs.mkdirSync(path.dirname(waiterPath(session, channel)), { recursive: true });
+  fs.writeFileSync(waiterPath(session, channel), String(process.pid));
 }
 
 /** The lease's mtime is when this review was last listened to: `status` ages
  * it from there, so a wait parked for days still counts as recent. */
-function touchWaiter(session) {
+function touchWaiter(session, channel) {
   const now = new Date();
   try {
-    fs.utimesSync(waiterPath(session), now, now);
+    fs.utimesSync(waiterPath(session, channel), now, now);
   } catch {
     // lease gone: the next claim recreates it
   }
@@ -408,9 +431,9 @@ function touchWaiter(session) {
 
 /** A missing or half-written lease reads as still ours: only another pid on
  * file means a newer wait took over. */
-function waiterIsMine(session) {
+function waiterIsMine(session, channel) {
   try {
-    const pid = Number(fs.readFileSync(waiterPath(session), 'utf8'));
+    const pid = Number(fs.readFileSync(waiterPath(session, channel), 'utf8'));
     return Number.isNaN(pid) || pid === process.pid;
   } catch {
     return true;
@@ -420,24 +443,40 @@ function waiterIsMine(session) {
 const OPEN_REVIEW_MS = 7 * 24 * 60 * 60_000;
 
 /** Reviews needing a wait: the checked-out branch's, plus any in repos below the cwd.
- * `--hook` prints SessionStart context, or nothing when there is none. */
+ * `--hook` prints SessionStart context, or nothing when there is none.
+ * `--prompt-hook` prints UserPromptSubmit context only for reviewer notes
+ * sitting in the inbox with no notes listener to take them. */
 function status(argv) {
   const reviews = openReviews(process.cwd());
+  const script = process.argv[1];
+  const rearm = (r, channel) => `\`node "${script}" wait --session ${r.session}${channel === 'votes' ? ' --votes' : ''}\``;
+  if (argv.includes('--prompt-hook')) {
+    const stranded = reviews.filter((r) => r.notesWaiting && r.rearm.includes('notes'));
+    if (stranded.length === 0) return;
+    const lines = stranded.map((r) => `- ${r.repo} on ${r.head}: ${rearm(r, 'notes')}`);
+    process.stdout.write(
+      `Pyor reviewer notes are waiting with nothing listening:\n${lines.join('\n')}\n` +
+        'Before anything else, run each command as its own background command. It returns the notes at once: ' +
+        'handle them as /pyor:review steps 5 and 6 describe (answer each with `reply`, then park a fresh `wait`), ' +
+        'then go on with this prompt.\n',
+    );
+    return;
+  }
   if (!argv.includes('--hook')) {
     out({ ok: true, reviews });
     return;
   }
   if (reviews.length === 0) return;
-  const script = process.argv[1];
   const lines = reviews.map(
     (r) =>
       `- ${r.session}: ${r.repo} on ${r.head}${r.notesWaiting ? ', reviewer notes waiting' : ''}. ` +
-      `Re-arm: \`node "${script}" wait --session ${r.session}\``,
+      `Re-arm: ${r.rearm.map((c) => rearm(r, c)).join(' and ')}`,
   );
   process.stdout.write(
-    `Pyor reviews still open with nothing listening:\n${lines.join('\n')}\n` +
+    `Pyor reviews still open with a listener missing:\n${lines.join('\n')}\n` +
       'Before anything else, run each re-arm command as its own background command, then handle what it ' +
-      'returns as /pyor:review steps 5 and 6 describe (answer each note with `reply`, then park a fresh wait).\n',
+      'returns as /pyor:review steps 5 and 6 describe (answer each note with `reply`, ballot each vote, then ' +
+      're-park the listener that returned).\n',
   );
 }
 
@@ -473,7 +512,7 @@ function listReviews() {
     try {
       const { session, repo, head } = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!session || !repo) return [];
-      if (waiterAlive(session) || reviewState(session).open) return [{ session, repo, head }];
+      if (CHANNELS.some((c) => waiterAlive(session, c)) || reviewState(session).open) return [{ session, repo, head }];
       fs.rmSync(file, { force: true });
       return [];
     } catch {
@@ -490,24 +529,26 @@ function realpathOr(p) {
   }
 }
 
-/** Open = nothing is listening, and notes wait in the inbox or the review saw
- * activity (opened, or a wait listening) within the last week. The app never
- * says a review closed, so age is the only end. */
+/** Open = a listener (`notes` or `votes`) is missing, and notes wait in the
+ * inbox or the review saw activity (opened, or a wait listening) within the
+ * last week. `rearm` names the missing listeners. The app never says a review
+ * closed, so age is the only end. */
 function reviewState(session) {
   const notesWaiting = fs.existsSync(inboxPath(session));
-  const recent = [waiterPath(session), reviewPath(session), aidsPath(session)].some((file) => {
+  const recent = [...CHANNELS.map((c) => waiterPath(session, c)), reviewPath(session), aidsPath(session)].some((file) => {
     const stat = fs.statSync(file, { throwIfNoEntry: false });
     return stat != null && Date.now() - stat.mtimeMs < OPEN_REVIEW_MS;
   });
-  const open = !waiterAlive(session) && (notesWaiting || recent);
-  return { open, notesWaiting };
+  const rearm = CHANNELS.filter((c) => !waiterAlive(session, c));
+  const open = rearm.length > 0 && (notesWaiting || recent);
+  return { open, notesWaiting, rearm };
 }
 
-/** A live wait (this session's, or another one's on the same branch) already
- * owns the notes: re-arming would only take them away from it. */
-function waiterAlive(session) {
+/** A live wait on a channel (this session's, or another one's on the same
+ * branch) already owns it: re-arming would only take it away from that wait. */
+function waiterAlive(session, channel = 'notes') {
   try {
-    const pid = Number(fs.readFileSync(waiterPath(session), 'utf8'));
+    const pid = Number(fs.readFileSync(waiterPath(session, channel), 'utf8'));
     if (!Number.isInteger(pid) || pid <= 0) return false;
     process.kill(pid, 0);
     return true;
@@ -589,7 +630,7 @@ function readStdin() {
   }
 }
 
-function selftest() {
+async function selftest() {
   const url = buildDeepLink({
     path: '/r',
     head: 'b/x',
@@ -645,23 +686,28 @@ function selftest() {
     assert.deepEqual(queued.map((o) => o.id), ['1', '2']);
     // The newest waiter owns the session; an earlier one sees itself replaced.
     const ws = computeSessionId('/selftest', 'b/wait', 'main');
-    claimWaiter(ws);
-    assert.equal(waiterIsMine(ws), true);
+    claimWaiter(ws, 'notes');
+    assert.equal(waiterIsMine(ws, 'notes'), true);
     fs.writeFileSync(waiterPath(ws), String(process.pid + 1));
-    assert.equal(waiterIsMine(ws), false);
-    // A review needs re-arming while its lease is fresh or notes wait, unless a
-    // live wait holds it; a week idle ends it.
+    assert.equal(waiterIsMine(ws, 'notes'), false);
+    assert.equal(waiterIsMine(ws, 'votes'), true, 'the vote lease is its own');
+    // A review needs re-arming while a lease is fresh or notes wait, unless live
+    // waits hold both channels; a week idle ends it.
     const deadPid = String(2 ** 31 - 1);
+    const old = new Date(Date.now() - OPEN_REVIEW_MS - 1000);
     fs.writeFileSync(waiterPath(ws), deadPid);
-    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false });
+    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false, rearm: ['notes', 'votes'] });
     fs.writeFileSync(waiterPath(ws), String(process.pid));
+    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: false, rearm: ['votes'] });
+    fs.writeFileSync(waiterPath(ws, 'votes'), String(process.pid));
     assert.equal(reviewState(ws).open, false);
     fs.writeFileSync(waiterPath(ws), deadPid);
-    const old = new Date(Date.now() - OPEN_REVIEW_MS - 1000);
+    fs.writeFileSync(waiterPath(ws, 'votes'), deadPid);
     fs.utimesSync(waiterPath(ws), old, old);
+    fs.utimesSync(waiterPath(ws, 'votes'), old, old);
     assert.equal(reviewState(ws).open, false);
     fs.writeFileSync(inboxPath(ws), '{}');
-    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: true });
+    assert.deepEqual(reviewState(ws), { open: true, notesWaiting: true, rearm: ['notes', 'votes'] });
     assert.equal(reviewState(computeSessionId('/selftest', 'b/none', 'main')).open, false);
     // A review recorded in a repo below the cwd is found from the parent folder,
     // not from a sibling that shares its prefix, and is pruned once stale.
@@ -768,6 +814,7 @@ function selftest() {
       ],
     });
     assert.equal(send([agree(0), agree(2)]), false, 'the vote closes once its ballot is sent');
+    await listenerTests(sandbox, deadPid);
     // The queue is written whole: no temp or lock file outlives the append.
     const leftovers = fs
       .readdirSync(path.dirname(repliesPath(rs)))
@@ -781,9 +828,92 @@ function selftest() {
   process.stdout.write('selftest ok\n');
 }
 
+/** Real `wait` processes and the hooks, against the sandbox `selftest` set up. */
+async function listenerTests(sandbox, deadPid) {
+  const script = process.argv[1];
+  const children = [];
+  const until = async (check, what) => {
+    for (const end = Date.now() + 10_000; !check(); ) {
+      assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const park = (session, ...args) => {
+    const child = spawn(process.execPath, [script, 'wait', '--session', session, ...args]);
+    children.push(child);
+    let stdout = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    const done = new Promise((r) => child.on('exit', () => r(stdout && JSON.parse(stdout))));
+    return { child, done };
+  };
+  const leased = (session, channel, child) => () => {
+    try {
+      return fs.readFileSync(waiterPath(session, channel), 'utf8') === String(child.pid);
+    } catch {
+      return false;
+    }
+  };
+  const askVote = (session, id) =>
+    fs.writeFileSync(votePath(session), JSON.stringify({ vote: { id, ask: '<vote-on>[0]</vote-on>' } }));
+  try {
+    // Both listeners park side by side; a vote ends only `--votes`.
+    const ls = computeSessionId('/selftest', 'b/listeners', 'main');
+    const notes = park(ls);
+    await until(leased(ls, 'notes', notes.child), 'the notes lease');
+    const votes = park(ls, '--votes');
+    await until(leased(ls, 'votes', votes.child), 'the vote lease');
+    askVote(ls, 'v-split');
+    assert.equal((await votes.done).status, 'vote');
+    assert.equal(notes.child.exitCode, null, 'the notes listener is still parked');
+    assert.ok(leased(ls, 'notes', notes.child)(), 'and still holds its lease');
+    fs.writeFileSync(inboxPath(ls), JSON.stringify({ commentsMarkdown: 'n' }));
+    const got = await notes.done;
+    assert.equal(got.status, 'received', 'neither listener superseded the other');
+    assert.equal(got.feedback.commentsMarkdown, 'n');
+    // A plain wait still answers votes while no `--votes` listener is alive.
+    fs.writeFileSync(waiterPath(ls, 'votes'), deadPid);
+    const alone = park(ls);
+    await until(leased(ls, 'notes', alone.child), 'the lone notes lease');
+    askVote(ls, 'v-alone');
+    assert.equal((await alone.done).vote.id, 'v-alone');
+    // A second `--votes` supersedes the first, and leaves the notes listener be.
+    const keep = park(ls);
+    await until(leased(ls, 'notes', keep.child), 'the notes lease again');
+    const first = park(ls, '--votes');
+    await until(leased(ls, 'votes', first.child), 'the first vote lease');
+    park(ls, '--votes');
+    assert.equal((await first.done).status, 'superseded');
+    assert.equal(keep.child.exitCode, null);
+
+    // UserPromptSubmit speaks only for notes stranded with no notes listener.
+    const repo = path.join(fs.realpathSync(sandbox), 'hooked');
+    fs.mkdirSync(repo);
+    git(['init', '-qb', 'feature'], repo);
+    git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '--no-verify', '-qm', 'c'], repo);
+    const hs = computeSessionId(repo, 'feature', 'main');
+    recordReview({ session: hs, repo, head: 'feature' });
+    const hook = (arg) => spawnSync(process.execPath, [script, 'status', arg], { cwd: repo, encoding: 'utf8' }).stdout;
+    const rearmNotes = new RegExp(`wait --session ${hs}\x60`);
+    fs.writeFileSync(waiterPath(hs), deadPid);
+    assert.equal(hook('--prompt-hook'), '', 'no notes waiting');
+    assert.match(hook('--hook'), rearmNotes);
+    fs.writeFileSync(inboxPath(hs), '{}');
+    const prompt = hook('--prompt-hook');
+    assert.match(prompt, rearmNotes);
+    assert.doesNotMatch(prompt, /--votes/);
+    fs.writeFileSync(waiterPath(hs), String(process.pid));
+    assert.equal(hook('--prompt-hook'), '', 'a live notes listener will take them');
+    const start = hook('--hook');
+    assert.match(start, new RegExp(`wait --session ${hs} --votes`), 'SessionStart still re-arms votes');
+    assert.doesNotMatch(start, rearmNotes);
+  } finally {
+    children.forEach((c) => c.kill());
+  }
+}
+
 const argv = process.argv.slice(2);
 const cmd = argv[0];
-if (cmd === '--selftest') selftest();
+if (cmd === '--selftest') await selftest();
 else if (cmd === 'prepare') await prepare(argv);
 else if (cmd === 'skip-update') skipUpdateCmd(argv);
 else if (cmd === 'open') open(argv);
