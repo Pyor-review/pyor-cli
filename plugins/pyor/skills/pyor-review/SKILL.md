@@ -222,8 +222,8 @@ background command. `wait` blocks until the user's notes arrive and
 the signal that wakes you. Two listeners, so that a vote never ends the one
 holding the reviewer's notes. When you re-park, re-park only the listener that
 returned. If you can't run background commands, run only `wait`, in the
-foreground: as long as no `wait --votes` was ever parked on the review, `wait`
-returns vote requests too.
+foreground: unless a `wait --votes` ran on the review in the last half hour,
+`wait` returns vote requests too.
 Both hold with **no deadline**; pass `--timeout <seconds>` if you want a
 bounded wait.
 
@@ -263,8 +263,8 @@ A restart ends the listeners. At the start of a new session, run
 branch or any repo below the current folder: those with notes waiting, plus
 recent ones opened from an agent the plugin doesn't track. Each one's `rearm`
 names the missing listeners (`notes` is `wait`, `votes` is `wait --votes`).
-Re-arm them on its `session` before anything else. (The Claude Code plugin's
-hooks do this per Claude session instead: a review belongs to the session that
+Re-arm them on its `session` before anything else. (In Claude Code, the
+plugin's hooks scope this per session: a review belongs to the session that
 ran `open` or `wait` on it, only that session is told to re-arm it on resume,
 and a brand-new session only hears of notes waiting on its own branch.)
 

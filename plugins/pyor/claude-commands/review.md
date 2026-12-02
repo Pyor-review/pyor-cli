@@ -250,8 +250,8 @@ running.
   says the vote is no longer open, drop it. Then park a fresh `wait --votes`.
   A one-line mention is enough: the vote is part of the review the user
   already started. If a plain `wait` ever returns a vote (no `--votes`
-  listener was ever parked on this review), ballot it the same way, then park
-  both listeners.
+  listener ran on this review in the last half hour), ballot it the same way,
+  then park both listeners.
 - `status:"pending"` — only possible when you passed `--timeout`. Re-park the
   listener that returned it on the same `sessionId`. Comments are buffered on
   disk, so even if no `wait` was in flight when they sent, the next `wait`
@@ -269,8 +269,8 @@ re-arm it:
 
 - When the owning session resumes or compacts with a listener missing, the
   SessionStart hook lists the review with the re-arm command for each missing
-  listener: run those first thing. Reviews opened before ownership was recorded
-  are listed for any resumed session, as before.
+  listener: run those first thing. A review with no owner recorded is listed
+  for any resumed session.
 - When reviewer notes are waiting on a review this session owns and nothing is
   listening, the UserPromptSubmit hook says so when the user sends a prompt:
   re-arm `wait` and handle the notes before the prompt.
