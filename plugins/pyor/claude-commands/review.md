@@ -250,7 +250,8 @@ running.
   says the vote is no longer open, drop it. Then park a fresh `wait --votes`.
   A one-line mention is enough: the vote is part of the review the user
   already started. If a plain `wait` ever returns a vote (no `--votes`
-  listener was alive), ballot it the same way, then park both listeners again.
+  listener was ever parked on this review), ballot it the same way, then park
+  both listeners.
 - `status:"pending"` — only possible when you passed `--timeout`. Re-park the
   listener that returned it on the same `sessionId`. Comments are buffered on
   disk, so even if no `wait` was in flight when they sent, the next `wait`

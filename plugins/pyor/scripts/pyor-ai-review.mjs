@@ -14,8 +14,8 @@
 //   wait     → park, polling ~/.pyor/inbox/<session>.json for the comments the
 //              reviewer sends back, and print them once they arrive.
 //              `--votes` parks for a panel vote request Pyor asks of the
-//              session instead; plain `wait` takes those too while no
-//              `--votes` listener is alive.
+//              session instead; plain `wait` takes those too until a
+//              `--votes` listener has been parked on the review.
 //   ballot   → answer that vote request.
 //   status   → which of this branch's reviews are missing a listener, so a new
 //              or compacted session can re-arm (the SessionStart hook), and
@@ -234,8 +234,10 @@ async function wait(argv) {
   //
   // `--votes` listens for panel vote requests only, under a lease of its own,
   // so a vote ends that listener and never the one holding the reviewer's
-  // notes. Plain `wait` takes votes too while no `--votes` listener is alive,
-  // so an agent that parks just one still answers the panel.
+  // notes. Plain `wait` takes votes too until a `--votes` lease exists, so an
+  // agent that parks just one still answers the panel. Once one exists, a vote
+  // landing between `--votes` runs waits for the next one, or the app counts
+  // the session out of it: either costs less than ending the notes wait.
   //
   // Waits with NO deadline by default. A review is read on human time: a
   // deadline only ever fired on a reviewer who was still reading, and its exit
@@ -256,7 +258,7 @@ async function wait(argv) {
       return;
     }
     touchWaiter(session, channel);
-    const takesVotes = channel === 'votes' || !waiterAlive(session, 'votes');
+    const takesVotes = channel === 'votes' || !fs.existsSync(waiterPath(session, 'votes'));
     const result = (takesVotes && takeVote(session)) || (channel === 'notes' && takeNotes(session));
     if (result) {
       out({ ok: true, ...result });
@@ -924,8 +926,19 @@ async function listenerTests(sandbox, deadPid) {
     const got = await notes.done;
     assert.equal(got.status, 'received', 'neither listener superseded the other');
     assert.equal(got.feedback.commentsMarkdown, 'n');
-    // A plain wait still answers votes while no `--votes` listener is alive.
-    fs.writeFileSync(waiterPath(ls, 'votes'), deadPid);
+    // Once a `--votes` listener has run here, a plain wait leaves votes alone,
+    // even while none is parked.
+    const held = park(ls);
+    await until(leased(ls, 'notes', held.child), 'the held notes lease');
+    askVote(ls, 'v-held');
+    await new Promise((r) => setTimeout(r, 3500));
+    assert.ok(fs.existsSync(votePath(ls)), 'the vote waits for a --votes listener');
+    assert.equal(held.child.exitCode, null);
+    fs.writeFileSync(inboxPath(ls), JSON.stringify({ commentsMarkdown: 'held' }));
+    assert.equal((await held.done).status, 'received');
+    fs.rmSync(votePath(ls));
+    // An agent that never parks `--votes` still answers votes with a plain wait.
+    fs.rmSync(waiterPath(ls, 'votes'));
     const alone = park(ls);
     await until(leased(ls, 'notes', alone.child), 'the lone notes lease');
     askVote(ls, 'v-alone');

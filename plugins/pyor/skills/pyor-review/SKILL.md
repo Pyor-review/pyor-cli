@@ -222,7 +222,8 @@ background command. `wait` blocks until the user's notes arrive and
 the signal that wakes you. Two listeners, so that a vote never ends the one
 holding the reviewer's notes. When you re-park, re-park only the listener that
 returned. If you can't run background commands, run only `wait`, in the
-foreground: while no `wait --votes` is alive, `wait` returns vote requests too.
+foreground: as long as no `wait --votes` was ever parked on the review, `wait`
+returns vote requests too.
 Both hold with **no deadline**; pass `--timeout <seconds>` if you want a
 bounded wait.
 
