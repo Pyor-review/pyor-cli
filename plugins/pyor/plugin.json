@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pyor",
-  "version": "0.15.1",
+  "version": "0.15.2",
   "description": "Open the current branch's working changes as an AI-reviewed local pre-PR review in the Pyor desktop app, with file grouping and inline hints.",
   "author": {
     "name": "Pyor",
