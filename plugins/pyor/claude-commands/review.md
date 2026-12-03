@@ -1,7 +1,7 @@
 ---
 description: Open the current branch's changes as an AI-reviewed local pre-PR review in Pyor (add `plain` to skip AI)
 argument-hint: "[importance | walkthrough | custom <instruction> | plain] [--base <branch>]"
-allowed-tools: Task, Bash(node:*), Bash(git:*), Bash(mktemp:*), Write, Read
+allowed-tools: Task, Bash(git diff:*), Bash(git status:*), Write, Read
 ---
 
 The primary way to open the working changes of the current git repository as a
