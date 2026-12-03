@@ -68,8 +68,8 @@ repository. Both drive the same [`pyor-review`](#the-pyor-review-cli) flow.
 
 - The **Pyor desktop app**. It registers the `pyor://` URL scheme, renders the
   review, and exports the review context the AI panel writes against. Grab it at
-  [pyor.review](https://pyor.review); `/pyor:review` hands you the install
-  command if it's missing.
+  [pyor.review/download](https://pyor.review/download); `/pyor:review` points
+  you there if it's missing.
 - `git` and `node` on your PATH.
 - `gh` (the GitHub CLI) is optional, used only when a command needs GitHub data.
 
