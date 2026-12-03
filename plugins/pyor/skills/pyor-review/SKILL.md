@@ -109,10 +109,11 @@ If your harness runs background commands, **park both listeners (step 5) now**,
 before generating anything, so Pyor shows the session as listening while the
 user reads. Then tell the user the review is open and filling in live.
 
-A note can arrive before the hand-off. Answer it (step 6), park a fresh `wait`,
-and still finish steps 3 and 4. If it asks for a code change, say so in a reply
-without `--addressed` and make the change after step 4, so the hints and the
-`revision` match the diff.
+A note or a vote can arrive before the hand-off. Handle it (steps 5 and 6),
+re-park whichever listener returned, and still finish steps 3 and 4. If a note
+asks for a code change, say so in a reply without `--addressed`, so the hints
+and the `revision` match the diff. Make the change after step 4, then send a
+second `reply` with `--addressed`.
 
 ## 3. Generate the aids
 
