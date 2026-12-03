@@ -3,10 +3,6 @@
 Open the working changes of the current git repository as a **local pre-PR
 review** in the [Pyor](https://pyor.review) desktop app, before a PR exists.
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Pyor-review/pyor-cli/main/assets/pyor-review.png" alt="A Pyor local pre-PR review: changes grouped by AI into labelled folders, with an inline hint pointing at a risk, and a Send to Claude button." width="900">
-</p>
-
 ## Install
 
 ```sh

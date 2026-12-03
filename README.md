@@ -47,9 +47,10 @@ PR exists; re-running reopens the same review (idempotent).
 ## Review row
 
 In Claude Code versions that run mods, the plugin adds a row above the prompt
-that follows the current branch's review. It shows the title and whether your
+that follows the current branch's review. It shows the title and whether a
 session is listening for your comments, and you can start a **Full review** or a
-**Plain** one, **Archive** it or **Open in Pyor** from there.
+**Plain** one from there. Once a review exists, you can also **Archive** it or
+**Open in Pyor**.
 
 <p align="center">
   <img src="assets/review-row.png" alt="The Pyor review row above the Claude Code prompt: the review title marked Listening, with Full review, Plain, Archive and Open in Pyor buttons." width="880">
