@@ -1,6 +1,6 @@
 {
   "name": "pyor",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Open the current branch's working changes as an AI-reviewed local pre-PR review in the Pyor desktop app, with file grouping and inline hints.",
   "displayName": "Pyor",
   "author": {
