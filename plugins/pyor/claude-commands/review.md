@@ -101,8 +101,8 @@ filling in live.
 A note or a vote can arrive before the hand-off. Handle it (steps 5 and 6),
 re-park whichever listener returned, and still finish steps 3 and 4. If a note
 asks for a code change, say so in a reply without `--addressed`, so the panel
-and the `revision` match the diff. Make the change after step 4, then send a
-second `reply` with `--addressed`.
+and the `revision` match the diff. Make the change after step 4 (or after
+reporting `--failed`), then send a second `reply` with `--addressed`.
 
 ## 3. Generate the aids (delegate to a fresh panel)
 
