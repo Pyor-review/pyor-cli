@@ -103,8 +103,19 @@ can say who is working on a note. Pass it on every `open` and on
 `pyor-local-review`.
 
 Without `--aids`, Pyor opens on the diff and shows "Claude is reviewing" until
-the hand-off lands (step 4). Tell the user the review is open and filling in
-live.
+the hand-off lands (step 4).
+
+If your harness runs background commands, **park both listeners (step 5) now**,
+before generating anything, so Pyor shows the session as listening while the
+user reads.
+
+Tell the user the review is open and filling in live.
+
+A note or a vote can arrive before the hand-off. Handle it (steps 5 and 6),
+re-park whichever listener returned, and still finish steps 3 and 4. If a note
+asks for a code change, say so in a reply without `--addressed`, so the hints
+and the `revision` match the diff. Make the change after step 4 (or after
+reporting `--failed`), then send a second `reply` with `--addressed`.
 
 ## 3. Generate the aids
 
@@ -207,6 +218,8 @@ note reaches you the moment they save it. With it off, each note has its own
 **Send to Claude** button.
 
 ## 5. Wait for feedback
+
+Listeners parked in step 2 are still running after step 4: leave them be.
 
 ```bash
 pyor-review wait --session <sessionId>

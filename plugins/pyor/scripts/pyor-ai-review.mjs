@@ -24,8 +24,9 @@
 //              `open` or `wait` on a review as its owner, so the hooks above
 //              speak only to it.
 //
-// The agent orchestrates: prepare → open → (generate aids, progress after each
-// reviewer) → open --aids → wait. See claude-commands/review.md.
+// The agent orchestrates: prepare → open → wait (parked in the background) →
+// (generate aids, progress after each reviewer) → open --aids. See
+// claude-commands/review.md.
 
 import { strict as assert } from 'node:assert';
 import {
