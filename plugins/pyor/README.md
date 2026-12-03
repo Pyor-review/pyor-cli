@@ -35,6 +35,10 @@ the start by up to 5 seconds.
 
 ## Review row
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Pyor-review/pyor-cli/main/assets/review-row.png" alt="The Pyor review row above the Claude Code prompt: the review title marked Listening, with Full review, Plain, Archive and Open in Pyor buttons." width="880">
+</p>
+
 In Claude Code versions that run mods, a row above the prompt follows the
 current branch's review: its title and status (**Not started**, **Listening**,
 **Not listening** or **Archived**, plus **app closed**), with **Full review**,
