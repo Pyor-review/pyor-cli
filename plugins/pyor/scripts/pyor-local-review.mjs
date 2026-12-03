@@ -20,7 +20,7 @@
 
 import { strict as assert } from 'node:assert';
 import {
-  INSTALL_CMD,
+  INSTALL_URL,
   resolveRepoHead,
   reviewBase,
   buildDeepLink,
@@ -82,7 +82,7 @@ function main() {
   if (!readReviewContext()) {
     console.error(
       `Pyor is not installed, or has not been launched yet (${reviewContextPath()} is missing).\n` +
-        `Install it with:\n  ${INSTALL_CMD}\nthen launch Pyor once and re-run.`,
+        `Install it from ${INSTALL_URL}, then launch Pyor once and re-run.`,
     );
     process.exitCode = 1;
     return;

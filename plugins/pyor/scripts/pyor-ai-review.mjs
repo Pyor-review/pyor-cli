@@ -40,7 +40,7 @@ import {
   computeSessionId,
   buildDeepLink,
   openUrl,
-  INSTALL_CMD,
+  INSTALL_URL,
   readReviewContext,
   reviewContextPath,
   inboxPath,
@@ -81,12 +81,12 @@ async function prepare(argv) {
   const context = readReviewContext();
   if (!context) {
     // Absent file = Pyor not installed, or installed but never launched. The
-    // agent asks the user to install (running INSTALL_CMD on consent) and to
+    // agent asks the user to install from INSTALL_URL and to
     // launch Pyor once, then re-runs prepare.
     out({
       ok: false,
       contextPresent: false,
-      installCmd: INSTALL_CMD,
+      installUrl: INSTALL_URL,
       contextPath: reviewContextPath(),
     });
     return;
