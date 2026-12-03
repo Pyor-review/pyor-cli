@@ -364,7 +364,7 @@ export function flags(argv, name) {
   return argv.flatMap((token, i) => (token === `--${name}` ? [flag(argv.slice(i), name)] : [])).filter(Boolean);
 }
 
-export const INSTALL_CMD = 'curl -fsSL https://pyor.review/install.sh | sh';
+export const INSTALL_URL = 'https://pyor.review/download';
 
 /** Read + parse ~/.pyor/review-context.json, or null if absent/unreadable.
  * Its presence is the app's install + first-launch signal (ADR 0032). */

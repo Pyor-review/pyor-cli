@@ -1,7 +1,7 @@
 ---
 description: Open the current branch's changes as an AI-reviewed local pre-PR review in Pyor (add `plain` to skip AI)
 argument-hint: "[importance | walkthrough | custom <instruction> | plain] [--base <branch>]"
-allowed-tools: Task, Bash(git diff:*), Bash(git status:*), Write, Read
+allowed-tools: Read
 ---
 
 The primary way to open the working changes of the current git repository as a
@@ -35,7 +35,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-local-review.mjs" --agent claude [--bas
 ```
 
 If it rejects `--base`, relay its message and stop. If it exits non-zero saying Pyor is not installed, relay its message: the user
-runs the install command themselves (**never run it for them**), launches Pyor
+installs it themselves (**never install it for them**), launches Pyor
 once, and re-runs. Otherwise tell the user the review is opening in Pyor (head
 vs base, as printed) with no AI review. Skipping the panel skips the *analysis*, not the round-trip: the
 script prints a `session <id>` line, so **park a background wait on it** (step 5)
@@ -53,12 +53,9 @@ Parse the JSON on stdout.
 - If `ok:false` and `error`: relay it and stop (not a git repo / detached HEAD /
   unknown `--base`).
 - If `contextPresent:false` — **Pyor isn't set up.** Tell the user Pyor isn't
-  installed (or hasn't been launched yet) and give them the install command to
-  run themselves — **never run it for them**:
-
-  ```bash
-  curl -fsSL https://pyor.review/install.sh | sh
-  ```
+  installed (or hasn't been launched yet) and point them to
+  https://pyor.review/download to install it themselves — **never install it
+  for them**.
 
   Then ask them to **launch Pyor once** so it writes its review context, and
   **re-run prepare** (loop until `contextPresent:true`). If they'd rather not

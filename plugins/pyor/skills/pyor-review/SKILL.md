@@ -52,7 +52,7 @@ pyor-local-review --agent <you> [--base <branch>]
 ```
 
 If it rejects `--base`, relay its message and stop. If it exits non-zero saying Pyor is not installed, relay its message: the user
-runs the install command themselves (never run it for them), launches Pyor once,
+installs it themselves (never install it for them), launches Pyor once,
 and re-runs. Otherwise tell the user the review is opening (head vs base, as
 printed). Skipping the AI
 skips the *analysis*, not the round-trip: the script prints a `session <id>`
@@ -70,8 +70,8 @@ Parse the JSON on stdout.
 - `ok:false` with `error`: relay it and stop (not a git repo / detached HEAD /
   unknown `--base`).
 - `contextPresent:false` — **Pyor isn't set up.** Ask the user to install it
-  (`curl -fsSL https://pyor.review/install.sh | sh`) and **launch it once** so it
-  writes its review context, then re-run prepare (loop until `contextPresent:true`).
+  from https://pyor.review/download and **launch it once** so it writes its
+  review context, then re-run prepare (loop until `contextPresent:true`).
 - `ok:true` — keep `sessionId`, `repo`, `head`, `base`, `revision`,
   `basePromptVersion`, `intent`, `customText`, and `context`. The `sessionId` is
   **deterministic** for this repo+branch+base, so re-running prepare returns the same
