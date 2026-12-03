@@ -44,6 +44,20 @@ read the actual code.
 Both open your working changes as a local pre-PR review, ready to read before a
 PR exists; re-running reopens the same review (idempotent).
 
+## Review row
+
+In Claude Code versions that run mods, the plugin adds a row above the prompt
+that follows the current branch's review. It shows the title and whether a
+session is listening for your comments, and you can start a **Full review** or a
+**Plain** one from there. Once a review exists, you can also **Archive** it or
+**Open in Pyor**.
+
+<p align="center">
+  <img src="assets/review-row.png" alt="The Pyor review row above the Claude Code prompt: the review title marked Listening, with Full review, Plain, Archive and Open in Pyor buttons." width="880">
+</p>
+
+[Statuses, requirements and how to turn it off](plugins/pyor/README.md#review-row).
+
 ## Install
 
 **Claude Code**, install the plugin:
