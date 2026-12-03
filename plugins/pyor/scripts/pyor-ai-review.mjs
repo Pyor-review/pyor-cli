@@ -58,6 +58,8 @@ import {
   isNewer,
   skipUpdate,
   recordedAgent,
+  waiterPath,
+  waiterAlive,
 } from './lib.mjs';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
@@ -409,16 +411,6 @@ function ballot(argv) {
   out({ ok: true, votes: normalized.length });
 }
 
-/** The waiter lease: the pid of the one `wait` allowed to consume a channel,
- * `notes` (the inbox) or `votes` (panel vote requests). The newest wait on a
- * channel always takes it, so a stale one (its session closed, or the command
- * re-run) steps aside instead of competing. It outlives its wait on purpose:
- * `status` reads it as "this review was being listened to", and the app reads
- * the notes lease to show whether the session is listening. */
-function waiterPath(session, channel = 'notes') {
-  return `${channel === 'votes' ? votePath(session) : inboxPath(session)}.waiter`;
-}
-
 const CHANNELS = ['notes', 'votes'];
 
 function claimWaiter(session, channel) {
@@ -606,19 +598,6 @@ function reviewState(session, { owner, asker } = {}) {
   const rearm = CHANNELS.filter((c) => !waiterAlive(session, c));
   const open = rearm.length > 0 && (notesWaiting || (recent && (owner == null || owner === asker)));
   return { open, notesWaiting, recent, rearm };
-}
-
-/** A live wait on a channel (this session's, or another one's on the same
- * branch) already owns it: re-arming would only take it away from that wait. */
-function waiterAlive(session, channel = 'notes') {
-  try {
-    const pid = Number(fs.readFileSync(waiterPath(session, channel), 'utf8'));
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === 'EPERM';
-  }
 }
 
 /** Minutes of waiting hinge on this, so anything that is not a finite positive

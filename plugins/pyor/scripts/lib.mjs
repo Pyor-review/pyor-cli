@@ -173,7 +173,7 @@ export function installKind(scriptPath) {
 export function openUrl(url) {
   const win = process.platform === 'win32';
   const opener = win
-    ? { cmd: 'cmd', args: ['/c', 'start', '', `"${url}"`] }
+    ? { cmd: 'cmd', args: ['/c', 'start', '""', `"${url}"`] }
     : process.platform === 'darwin'
       ? { cmd: 'open', args: [url] }
       : { cmd: 'xdg-open', args: [url] };
@@ -274,6 +274,29 @@ export function recordedAgent(session) {
 
 export function inboxPath(sessionId) {
   return path.join(pyorDir(), 'inbox', `${sessionId}.json`);
+}
+
+/** The waiter lease: the pid of the one `wait` allowed to consume a channel,
+ * `notes` (the inbox) or `votes` (panel vote requests). The newest wait on a
+ * channel always takes it, so a stale one (its session closed, or the command
+ * re-run) steps aside instead of competing. It outlives its wait on purpose:
+ * `status` reads it as "this review was being listened to", and the app reads
+ * the notes lease to show whether the session is listening. */
+export function waiterPath(session, channel = 'notes') {
+  return `${channel === 'votes' ? votePath(session) : inboxPath(session)}.waiter`;
+}
+
+/** A live wait on a channel (this session's, or another one's on the same
+ * branch) already owns it: re-arming would only take it away from that wait. */
+export function waiterAlive(session, channel = 'notes') {
+  try {
+    const pid = Number(fs.readFileSync(waiterPath(session, channel), 'utf8'));
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
 }
 
 /** A panel vote Pyor asks of this session. It sits beside the inbox so it

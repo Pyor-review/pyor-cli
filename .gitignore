@@ -2,3 +2,4 @@ node_modules/
 .claude/
 *.tgz
 .DS_Store
+.claude-plugin/types/
