@@ -50,6 +50,39 @@ terminal's `/config`, or set it in `~/.claude/settings.json`:
 { "pluginConfigs": { "pyor@pyor": { "options": { "show_review_row": false } } } }
 ```
 
+### What the row runs and sends
+
+The row is a mod (`hooks/register.tsx`). It starts one program, the plugin's own
+`node <plugin folder>/scripts/row.mjs`: when a session starts, every 15 seconds
+after that, with `open` or `archive --session <id>` when you press **Open in
+Pyor** or **Archive**, and once more after an archive to refresh the row. Before Pyor has been launched, that script stops there.
+Otherwise it runs:
+
+- `git`, to find the repository, branch and base.
+- `gh pr view`, to read the branch's PR base when no review has recorded one, at
+  most once every five minutes for each repository and branch. `gh` contacts GitHub with your own sign-in.
+- The system URL opener (`open`, `xdg-open` or `cmd /c start`), only when you
+  press **Open in Pyor** or **Archive**.
+
+Under `~/.pyor` it reads the review context and state files, the review records
+(all of them, to find this branch's base) and the listener files. It writes one
+cached base per repository and branch to `row-base/`. Once the app confirms an
+**Archive**, it overwrites that review's listener files to release them. It also
+checks whether the app and listener processes are still running (signal 0).
+
+The mod makes no network request of its own. The opener passes a `pyor://` link
+to the app on your machine: for **Open in Pyor**, the repository path, branch,
+base, session id, title, agent name, CLI version and install method; for
+**Archive**, the review id.
+
+It runs a slash command only when you press a button: `/pyor:review` for **Full
+review** and `/pyor:review plain` for **Plain**. Those commands do their own
+work: the full review checks the npm registry for a newer CLI, and its sub-agents
+read your diff, which goes to the model like anything else in your session.
+
+With the row turned off, the mod does none of the above. The plugin's other hooks
+(`hooks/hooks.json`) still run.
+
 ## Skill
 
 `skills/pyor-review` is the same flow for any other agent (Codex, Cursor, Amp,
@@ -61,7 +94,7 @@ Gemini CLI, Windsurf, Zed). It drives the same agent-neutral CLI.
   the review. Get it at [pyor.review](https://pyor.review).
 - `git` and `node` (>= 18) on your PATH.
 
-Nothing here sends your code anywhere: the CLI resolves git state locally and
+The CLI itself sends your code nowhere: it resolves git state locally and
 hands the app a `pyor://` deep link.
 
 ## Links
