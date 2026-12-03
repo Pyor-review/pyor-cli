@@ -252,7 +252,7 @@ export function reviewPath(sessionId) {
 }
 
 /** Keeps the owner the plugin's hook recorded: a re-open from the same Claude session must not drop it. */
-export function recordReview({ session, repo, head, agent }) {
+export function recordReview({ session, repo, head, base, agent }) {
   let owner;
   try {
     owner = JSON.parse(fs.readFileSync(reviewPath(session), 'utf8')).owner;
@@ -260,7 +260,39 @@ export function recordReview({ session, repo, head, agent }) {
     // first open
   }
   fs.mkdirSync(path.dirname(reviewPath(session)), { recursive: true });
-  fs.writeFileSync(reviewPath(session), JSON.stringify({ session, repo, head, agent, owner }));
+  fs.writeFileSync(reviewPath(session), JSON.stringify({ session, repo, head, base, agent, owner }));
+}
+
+/** The base of the newest review opened on this branch, `--base` ones included. */
+export function recordedBase(repo, head) {
+  const dir = path.dirname(reviewPath('x'));
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json')) : [];
+  return names
+    .flatMap((name) => {
+      try {
+        const file = path.join(dir, name);
+        const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const matches = record.repo === repo && record.head === head && record.base;
+        return matches ? [{ base: record.base, at: fs.statSync(file).mtimeMs }] : [];
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => b.at - a.at)[0]?.base;
+}
+
+export function reviewStatePath() {
+  return path.join(pyorDir(), 'review-state.json');
+}
+
+/** What the app mirrors for the CLI: `{ pid, reviews: { <session>: { id, title, archivedAt } } }`.
+ * Null when it never wrote one, or the file is unreadable. */
+export function readReviewState() {
+  try {
+    return JSON.parse(fs.readFileSync(reviewStatePath(), 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 /** The agent `open` named for this session, so its replies carry that name. */

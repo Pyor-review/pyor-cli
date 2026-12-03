@@ -15,6 +15,6 @@ export type ReviewStatus =
 
 declare module 'claude-code' {
   interface PluginState {
-    pyor: { status: Shaped<ReviewStatus | null>; isArchiving: boolean }
+    pyor: { status: Shaped<ReviewStatus | null>; pending: 'archive' | 'start' | null }
   }
 }

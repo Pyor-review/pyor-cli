@@ -4,41 +4,37 @@
 //   row.mjs                          print the current branch's review state as JSON
 //   row.mjs open                     open that review in Pyor
 //   row.mjs archive --session <id>   archive it, and release its parked waits
-//
-// Titles, ids and archived state come from ~/.pyor/review-state.json, which the
-// app writes as `{ pid, reviews: { <session>: { id, title, archivedAt } } }`.
 
 import { strict as assert } from 'node:assert';
 import {
   fs,
   os,
   path,
-  aidsPath,
   buildDeepLink,
   computeSessionId,
   flag,
   openUrl,
   pyorDir,
   readReviewContext,
+  readReviewState,
   recordedAgent,
+  recordedBase,
+  recordReview,
   resolveRepoHead,
   reviewBase,
   reviewPath,
+  reviewStatePath,
   waiterAlive,
   waiterPath,
 } from './lib.mjs';
 
-const ARCHIVE_TIMEOUT_MS = 12_000;
+// long enough for a cold app launch
+const ARCHIVE_TIMEOUT_MS = 25_000;
+const PR_BASE_TTL_MS = 5 * 60_000;
 
-function readState() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(pyorDir(), 'review-state.json'), 'utf8'));
-  } catch {
-    return null;
-  }
-}
-
+/** A state file written before the last boot names a pid the OS may have reused. */
 function running(pid) {
+  if (fs.statSync(reviewStatePath()).mtimeMs < Date.now() - os.uptime() * 1000) return false;
   try {
     process.kill(pid, 0);
     return true;
@@ -50,7 +46,7 @@ function running(pid) {
 /** An app too old to write the state file leaves only what `open` recorded,
  * with the app's own fields unknown. */
 function reviewStatus(session) {
-  const state = readState();
+  const state = readReviewState();
   const entry = state?.reviews?.[session];
   return {
     exists: state ? !!entry : fs.existsSync(reviewPath(session)),
@@ -62,9 +58,20 @@ function reviewStatus(session) {
   };
 }
 
+/** The row polls, so the PR lookup behind `reviewBase` is asked once per TTL. */
+function cachedBase(repo, head) {
+  const file = path.join(pyorDir(), 'row-base', computeSessionId(repo, head, ''));
+  const written = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  if (Date.now() - written < PR_BASE_TTL_MS) return fs.readFileSync(file, 'utf8');
+  const base = reviewBase(repo, head, []);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, base);
+  return base;
+}
+
 function current(cwd) {
   const { repo, head } = resolveRepoHead(cwd);
-  const base = reviewBase(repo, head, []);
+  const base = recordedBase(repo, head) ?? cachedBase(repo, head);
   return { repo, head, base, session: computeSessionId(repo, head, base) };
 }
 
@@ -83,47 +90,47 @@ function row() {
 
 function open() {
   const { repo, head, base, session } = current(process.cwd());
-  const aids = aidsPath(session);
+  // no aids: the app already took the hand-off, and a leftover progress file reads as a running panel
   openUrl(
     buildDeepLink({
       path: repo,
       head,
       base,
       session,
-      aids: fs.existsSync(aids) ? aids : undefined,
       title: reviewStatus(session).title ?? undefined,
       agent: recordedAgent(session) ?? 'claude',
     }),
   );
 }
 
-/** A wait whose lease names another pid steps aside as `superseded`; dropping
- * the record keeps the session hooks from re-arming it. */
+/** A wait whose lease names another pid steps aside as `superseded`. The record
+ * stays, so an unarchived review can be listened to again. */
 function release(session) {
   ['notes', 'votes']
     .map((channel) => waiterPath(session, channel))
     .filter((file) => fs.existsSync(file))
     .forEach((file) => fs.writeFileSync(file, '0'));
-  fs.rmSync(reviewPath(session), { force: true });
 }
 
+/** The session's entry once `id` is no longer its open review; null on timeout. */
 async function archived(session, id, deadline) {
-  const entry = readState()?.reviews?.[session];
-  if (entry?.id !== id || entry.archivedAt) return true;
-  if (Date.now() >= deadline) return false;
+  const state = readReviewState();
+  const entry = state?.reviews?.[session];
+  if (state && (entry?.id !== id || entry.archivedAt)) return { entry };
+  if (Date.now() >= deadline) return null;
   await new Promise((r) => setTimeout(r, 250));
   return archived(session, id, deadline);
 }
 
 /** Holds until the app records it: a sent link is not an archived review. */
 async function archive(session, send = openUrl, timeoutMs = ARCHIVE_TIMEOUT_MS) {
-  const id = readState()?.reviews?.[session]?.id;
+  const id = readReviewState()?.reviews?.[session]?.id;
   if (!id) throw new Error('Pyor has no review to archive for this branch.');
   send(`pyor://local-review-archive?${new URLSearchParams({ id })}`);
-  if (!(await archived(session, id, Date.now() + timeoutMs))) {
-    throw new Error('Pyor has not confirmed it yet. Check the app.');
-  }
-  release(session);
+  const after = await archived(session, id, Date.now() + timeoutMs);
+  if (!after) throw new Error('Pyor has not confirmed it yet. Check the app.');
+  // another open review on the same session keeps its listeners
+  if (!after.entry || after.entry.archivedAt) release(session);
 }
 
 async function selftest() {
@@ -167,7 +174,17 @@ async function selftest() {
     assert.deepEqual(sent, ['pyor://local-review-archive?id=r1']);
     assert.equal(reviewStatus(session).listening, false);
     assert.equal(fs.readFileSync(waiterPath(session), 'utf8'), '0');
-    assert.equal(fs.existsSync(reviewPath(session)), false);
+    assert.equal(fs.existsSync(reviewPath(session)), true, 'an unarchived review can be re-armed');
+    save({ id: 'r2' });
+    write(waiterPath(session), String(process.pid));
+    await archive(session, () => save({ id: 'r1b' }));
+    assert.equal(reviewStatus(session).listening, true, 'another open review keeps its wait');
+    save({ id: 'r1' });
+    fs.utimesSync(stateFile, new Date(0), new Date(0));
+    assert.equal(reviewStatus(session).appRunning, false, 'a state file from before boot');
+    recordReview({ session, repo: '/selftest', head: 'b/row', base: 'origin/parent' });
+    assert.equal(recordedBase('/selftest', 'b/row'), 'origin/parent');
+    assert.equal(recordedBase('/selftest', 'b/other'), undefined);
   } finally {
     if (realDir === undefined) delete process.env.PYOR_DIR;
     else process.env.PYOR_DIR = realDir;

@@ -60,6 +60,7 @@ import {
   recordedAgent,
   waiterPath,
   waiterAlive,
+  readReviewState,
 } from './lib.mjs';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
@@ -153,7 +154,7 @@ function open(argv) {
   }
   const url = buildDeepLink({ path: repo, head, base, aids, session, title, agent });
   try {
-    recordReview({ session, repo, head, agent });
+    recordReview({ session, repo, head, base, agent });
     openUrl(url);
     out({ ok: true, url });
   } catch (e) {
@@ -537,7 +538,9 @@ function setOwner(session, owner) {
 function openReviews(cwd, asker) {
   const root = realpathOr(cwd);
   const here = checkoutOf(cwd);
+  const state = readReviewState();
   return listReviews()
+    .filter((r) => !state?.reviews?.[r.session]?.archivedAt)
     .filter((r) =>
       r.repo === here?.repo ? !here.head || r.head === here.head : r.repo.startsWith(root + path.sep),
     )

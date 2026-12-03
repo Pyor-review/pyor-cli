@@ -10,7 +10,7 @@ const MODES = [
 ] as const
 
 const status = atom({ plugin: 'pyor', key: 'status' } as const, null, { shape: 'status-1' })
-const isArchiving = atom({ plugin: 'pyor', key: 'isArchiving' } as const, false)
+const pending = atom({ plugin: 'pyor', key: 'pending' } as const, null)
 
 const script = ($: CoreEngineInterface, args: readonly string[], timeoutMs: number) =>
   $.process.run(['node', `${$.plugin.root}/scripts/row.mjs`, ...args], { timeoutMs })
@@ -39,8 +39,8 @@ export const register: Register = (on, options) => {
   if (options.show_review_row === false) return
 
   on('session.start', async ($, e, next) => {
-    // a reload mid-archive leaves the flag behind
-    await update($, isArchiving, () => false)
+    // a reload mid-action leaves it behind
+    await update($, pending, () => null)
     void refresh($)
     $.clock.every(REFRESH_MS, () => void refresh($))
 
@@ -49,7 +49,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const current = await read($, status)
-    const archiving = await read($, isArchiving)
+    const busy = await read($, pending)
     if (e.props.hasSurvey || !current) return next(e)
 
     const { Box, Text, Button } = $.ui.resolve(e)
@@ -59,23 +59,33 @@ export const register: Register = (on, options) => {
 
     const act = async (args: readonly string[], failure: string) => {
       try {
-        const { exitCode, stderr } = await script($, args, 20_000)
+        const { exitCode, stderr } = await script($, args, 30_000)
         if (exitCode !== 0) $.ui.toast(`${failure}: ${reason(stderr, exitCode)}`)
       } catch (error) {
         $.ui.toast(`${failure}: ${message(error)}`)
       }
     }
     const openReview = () => act(['open'], 'Pyor did not open')
-    const archiveReview = async () => {
-      if (await read($, isArchiving)) return
-      await update($, isArchiving, () => true)
-      await act(['archive', '--session', current.session], 'Pyor did not archive it')
-      await refresh($)
-      await update($, isArchiving, () => false)
+    const exclusive = async (kind: 'archive' | 'start', run: () => Promise<void>) => {
+      if (await read($, pending)) return
+      await update($, pending, () => kind)
+      try {
+        await run()
+      } catch (error) {
+        $.ui.toast(`Pyor: ${message(error)}`)
+      } finally {
+        await update($, pending, () => null)
+      }
     }
-    const startReview = (args: string) => async () => {
-      await $.command.run({ command: 'pyor:review', args })
-    }
+    const archiveReview = () =>
+      exclusive('archive', async () => {
+        await act(['archive', '--session', current.session], 'Pyor did not archive it')
+        await refresh($)
+      })
+    const startReview = (args: string) => () =>
+      exclusive('start', async () => {
+        await $.command.run({ command: 'pyor:review', args })
+      })
 
     const tone = !current.exists
       ? ({ color: 'inactive', label: 'Not started' } as const)
@@ -88,8 +98,8 @@ export const register: Register = (on, options) => {
     const title = current.exists ? (current.title ?? current.head) : 'No Pyor review'
     const canAct = current.exists && !current.archivedAt
 
-    // hidden while Claude works, so a review cannot be started twice
-    const modeButtons = !e.props.isWorking && (
+    // hidden while anything runs, so a review cannot be started twice
+    const modeButtons = !e.props.isWorking && !busy && (
       <Box flexDirection="row" alignItems="center" gap="xs">
         {MODES.map(mode => (
           <Button key={mode.key} variant="secondary" onPress={startReview(mode.args)}>
@@ -132,8 +142,8 @@ export const register: Register = (on, options) => {
           {modeButtons}
           <Box flexGrow={1} />
           <Box flexDirection="row" alignItems="center" gap="xs">
-            {archiving && <Text dimColor>Archiving…</Text>}
-            {!archiving && current.reviewId && (
+            {busy === 'archive' && <Text dimColor>Archiving…</Text>}
+            {busy !== 'archive' && current.reviewId && (
               <Button key="archive" variant="secondary" onPress={archiveReview}>
                 Archive
               </Button>
