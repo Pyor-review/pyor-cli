@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs\" own",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs\" own >&2",
             "timeout": 10
           }
         ]
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs\" own",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs\" own >&2",
             "timeout": 10
           }
         ]
