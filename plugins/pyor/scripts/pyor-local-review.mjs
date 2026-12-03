@@ -90,7 +90,7 @@ function main() {
   console.log(`Opening Pyor local review: ${head} vs ${base}`);
   console.log(`session ${session}`);
   try {
-    recordReview({ session, repo, head, agent });
+    recordReview({ session, repo, head, base, agent });
     openUrl(url);
   } catch (e) {
     console.error(`Could not open Pyor: ${e.message}`);

@@ -33,6 +33,23 @@ else the default branch, so a stacked PR is reviewed against its parent. Pass
 another. On a slow network, reading the PR can delay
 the start by up to 5 seconds.
 
+## Review row
+
+In Claude Code versions that run mods, a row above the prompt follows the
+current branch's review: its title and status (**Not started**, **Listening**,
+**Not listening** or **Archived**, plus **app closed**), with **Full review**,
+**Plain**, **Archive** and **Open in Pyor** buttons. It works on macOS, Windows
+and Linux, and stays hidden outside a git branch or before Pyor has been
+launched. The title, **Archive** and **Archived** need a Pyor app that writes
+`~/.pyor/review-state.json`.
+
+To hide the row and keep `/pyor:review`, turn off **Show the review row** in the
+terminal's `/config`, or set it in `~/.claude/settings.json`:
+
+```json
+{ "pluginConfigs": { "pyor@pyor": { "options": { "show_review_row": false } } } }
+```
+
 ## Skill
 
 `skills/pyor-review` is the same flow for any other agent (Codex, Cursor, Amp,

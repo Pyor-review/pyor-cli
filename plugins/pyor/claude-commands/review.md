@@ -268,7 +268,8 @@ running.
   `sessionId` took over (a re-run, or another session on this branch). Only one
   `wait` consumes a session's notes and only one `wait --votes` its votes, so
   this one stepped aside: do **not** re-arm it. A `wait` and a `wait --votes`
-  never supersede each other.
+  never supersede each other. Archiving the review from the row above the
+  prompt ends both the same way.
 
 A restart ends both listeners. The Claude session that runs `open` or `wait`
 on a review owns it (the plugin records this), and only the owner is told to

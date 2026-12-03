@@ -269,7 +269,8 @@ bounded wait.
   took over (a re-run, or another agent session on this branch). Only one
   `wait` consumes a session's notes and only one `wait --votes` its votes, so
   this one stepped aside: do not re-arm it. A `wait` and a `wait --votes` never
-  supersede each other.
+  supersede each other. Archiving the review from the row above the
+  prompt ends both the same way.
 
 A restart ends the listeners. At the start of a new session, run
 `pyor-review status`. It lists the `reviews` with a listener missing, for this

@@ -16,5 +16,14 @@
     "git"
   ],
   "commands": "./claude-commands/",
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "show_review_row": {
+      "type": "boolean",
+      "title": "Show the review row",
+      "description": "Show the current branch's Pyor review status and buttons above the prompt",
+      "default": true
+    }
+  }
 }

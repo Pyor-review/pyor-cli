@@ -15,7 +15,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node plugins/pyor/scripts/pyor-ai-review.mjs --selftest && node plugins/pyor/scripts/pyor-local-review.mjs --selftest",
+    "test": "node plugins/pyor/scripts/pyor-ai-review.mjs --selftest && node plugins/pyor/scripts/pyor-local-review.mjs --selftest && node plugins/pyor/scripts/row.mjs --selftest",
     "prepublishOnly": "npm test",
     "version": "node scripts/sync-version.mjs && git add plugins/pyor/.claude-plugin/plugin.json plugins/pyor/.cursor-plugin/plugin.json plugins/pyor/plugin.json .claude-plugin/marketplace.json plugins/pyor/skills/pyor-review/SKILL.md plugins/pyor/scripts/version.mjs"
   },
