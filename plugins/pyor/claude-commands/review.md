@@ -92,8 +92,16 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" open \
 ```
 
 Without `--aids`, Pyor opens on the diff and shows "Claude is reviewing" in the
-toolbar and the runs dock until the hand-off lands (step 4). Tell the user the
-review is open and filling in live.
+toolbar and the runs dock until the hand-off lands (step 4).
+
+**Park both listeners (step 5) now**, before the panel, so Pyor shows the session
+as listening while the reviewer reads. Then tell the user the review is open and
+filling in live.
+
+A note can arrive before the hand-off. Answer it (step 6), park a fresh `wait`,
+and still finish steps 3 and 4. If it asks for a code change, say so in a reply
+without `--addressed` and make the change after step 4, so the panel and the
+`revision` match the diff.
 
 ## 3. Generate the aids (delegate to a fresh panel)
 
@@ -207,7 +215,8 @@ save it. With it off, each note has its own **Send to Claude** button.
 
 ## 5. Wait for feedback (park)
 
-Park **two listeners**, each **as its own background command**
+The AI flow parks these in step 2: after step 4, leave the running ones be.
+There are **two listeners**, each **as its own background command**
 (`run_in_background: true`): `wait` for the reviewer's notes, and
 `wait --votes` for vote requests from Pyor's review panel. Each blocks until
 its kind of message arrives, then exits with it. The task-completion
