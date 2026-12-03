@@ -50,6 +50,32 @@ terminal's `/config`, or set it in `~/.claude/settings.json`:
 { "pluginConfigs": { "pyor@pyor": { "options": { "show_review_row": false } } } }
 ```
 
+### What the row runs and sends
+
+The row is a mod (`hooks/register.tsx`). It starts one program, the plugin's own
+`node <plugin folder>/scripts/row.mjs`: when a session starts, every 15 seconds
+after that, and with `open` or `archive --session <id>` when you press **Open in
+Pyor** or **Archive**. Before Pyor has been launched, that script stops there.
+Otherwise it runs:
+
+- `git`, to find the repository, branch and base.
+- `gh pr view`, to read the branch's PR base when no review has recorded one, at
+  most once every five minutes. `gh` contacts GitHub with your own sign-in.
+- The system URL opener (`open`, `xdg-open` or `cmd /c start`), only when you
+  press **Open in Pyor** or **Archive**.
+
+It reads review state under `~/.pyor`, caches the base there, and on **Archive**
+releases that review's listeners.
+
+The mod makes no network request of its own. The opener passes a `pyor://` link
+to the app on your machine: for **Open in Pyor**, the repository path, branch,
+base, session id, title, agent name, CLI version and install method; for
+**Archive**, the review id.
+
+It runs a slash command only when you press a button: `/pyor:review` for **Full
+review** and `/pyor:review plain` for **Plain**. With the row turned off, the mod
+does none of the above.
+
 ## Skill
 
 `skills/pyor-review` is the same flow for any other agent (Codex, Cursor, Amp,
