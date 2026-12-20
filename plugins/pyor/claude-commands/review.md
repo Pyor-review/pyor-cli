@@ -264,6 +264,9 @@ running.
   disk, so even if no `wait` was in flight when they sent, the next `wait`
   returns them immediately. If the user says they sent comments and you didn't
   react, run `wait` again.
+- `status:"unanswered"` (from `wait`): you ran it before replying to the notes
+  in `comments`, and nothing is listening. Reply to each (step 6), then run
+  `wait` again. It parks the second time even if you leave one unanswered.
 - `status:"superseded"` — a newer listener of the same kind on the same
   `sessionId` took over (a re-run, or another session on this branch). Only one
   `wait` consumes a session's notes and only one `wait --votes` its votes, so

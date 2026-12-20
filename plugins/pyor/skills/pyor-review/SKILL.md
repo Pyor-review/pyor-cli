@@ -265,6 +265,9 @@ bounded wait.
   that returned it, or stop if the user is done. Comments are buffered on disk,
   so a send while no `wait` is running is picked up by the next `wait` on the
   same (deterministic) session.
+- `status:"unanswered"`: you ran `wait` before replying to the notes in
+  `comments`, and nothing is listening. Reply to each (step 6), then run `wait`
+  again. It parks the second time even if you leave one unanswered.
 - `status:"superseded"` — a newer listener of the same kind on the same session
   took over (a re-run, or another agent session on this branch). Only one
   `wait` consumes a session's notes and only one `wait --votes` its votes, so

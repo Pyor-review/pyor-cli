@@ -247,6 +247,12 @@ async function wait(argv) {
   const timeoutMs = parseTimeout(flag(argv, 'timeout'));
   const channel = argv.includes('--votes') ? 'votes' : 'notes';
   const started = Date.now();
+  // Pyor reads a parked notes wait as "the session is done with what it took".
+  const unanswered = channel === 'notes' ? takeOwed(session) : [];
+  if (unanswered.length > 0) {
+    out({ ok: true, status: 'unanswered', comments: unanswered });
+    return;
+  }
   claimWaiter(session, channel);
   for (;;) {
     // One consumer per channel. A wait parked earlier (a re-run, or another
@@ -306,7 +312,44 @@ function takeNotes(session) {
   } catch {
     // the stamp only sharpens Pyor's status row
   }
+  writeOwed(session, unansweredNotes(feedback));
   return { status: 'received', feedback };
+}
+
+const owedPath = (session) => `${inboxPath(session)}.owed`;
+
+/** The notes in a hand-off whose last word is not the agent's: id and that word. */
+function unansweredNotes(feedback) {
+  try {
+    return JSON.parse(feedback.commentsJson)
+      .comments.filter((c) => c.replies?.at(-1)?.authoredBy !== 'agent')
+      .map((c) => ({ id: c.id, body: c.replies?.at(-1)?.body ?? c.body }));
+  } catch {
+    return [];
+  }
+}
+
+function readOwed(session) {
+  try {
+    return JSON.parse(fs.readFileSync(owedPath(session), 'utf8'));
+  } catch {
+    return [];
+  }
+}
+
+function writeOwed(session, notes) {
+  try {
+    fs.writeFileSync(owedPath(session), JSON.stringify(notes));
+  } catch {
+    // only costs the reminder to reply
+  }
+}
+
+/** Cleared as it is read, so a wait refuses once: a note left unanswered on purpose cannot block it. */
+function takeOwed(session) {
+  const owed = readOwed(session);
+  fs.rmSync(owedPath(session), { force: true });
+  return owed;
 }
 
 /** A claimed vote request, kept open with the indexes it asks about so `ballot`
@@ -658,6 +701,7 @@ function reply(argv) {
       author: flag(argv, 'author') ?? recordedAgent(session) ?? 'claude',
       createdAt: new Date().toISOString(),
     });
+    writeOwed(session, readOwed(session).filter((n) => n.id !== commentId));
     out({ ok: true, queued, file: repliesPath(session) });
   } catch (e) {
     out({ ok: false, error: `Could not queue the reply: ${e.message}` });
@@ -918,6 +962,18 @@ async function listenerTests(sandbox, deadPid) {
     assert.equal(got.feedback.commentsMarkdown, 'n');
     const mtime = (f) => fs.statSync(f).mtimeMs;
     assert.ok(mtime(`${inboxPath(ls)}.taken`) >= mtime(waiterPath(ls)), 'the take is stamped after the last poll');
+    // A wait ahead of the reply is refused once, then parks; a reply clears it.
+    const owe = () => {
+      const commentsJson = JSON.stringify({ comments: [{ id: 'c1', body: 'why?' }, { id: 'c2', replies: [{ authoredBy: 'agent' }] }] });
+      fs.writeFileSync(inboxPath(ls), JSON.stringify({ commentsJson }));
+      return park(ls).done;
+    };
+    assert.equal((await owe()).status, 'received');
+    assert.deepEqual(await park(ls).done, { ok: true, status: 'unanswered', comments: [{ id: 'c1', body: 'why?' }] });
+    assert.equal((await owe()).status, 'received');
+    spawnSync(process.execPath, [script, 'reply', '--session', ls, '--comment', 'c1', '--body', 'done']);
+    fs.writeFileSync(inboxPath(ls), JSON.stringify({ commentsMarkdown: 'next' }));
+    assert.equal((await park(ls).done).status, 'received');
     // A plain wait leaves votes to a `--votes` listener that just returned one.
     const held = park(ls);
     await until(leased(ls, 'notes', held.child), 'the held notes lease');
