@@ -31,6 +31,7 @@ import {
   recordReview,
   flag,
   installKind,
+  withLinkToken,
 } from './lib.mjs';
 
 function selftest() {
@@ -56,6 +57,10 @@ function selftest() {
   );
   assert.equal(plain.searchParams.get('session'), session);
   assert.equal(plain.searchParams.get('aids'), null);
+  const link = plain.href;
+  assert.equal(withLinkToken(link, ''), link);
+  assert.equal(new URL(withLinkToken(link, 'a&b')).searchParams.get('token'), 'a&b');
+  assert.equal(withLinkToken('pyor://local-review-archive?id=r1', 't'), 'pyor://local-review-archive?id=r1');
   console.log('selftest ok');
 }
 

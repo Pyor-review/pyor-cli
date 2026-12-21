@@ -167,10 +167,18 @@ export function installKind(scriptPath) {
   return 'npm';
 }
 
+/** Adds the secret Pyor hands the agents it starts, so their reviews open without the folder prompt.
+ * Applied when a link fires, not in `buildDeepLink`: built links are printed to the agent's transcript. */
+export function withLinkToken(url, token = process.env.PYOR_LINK_TOKEN) {
+  if (!token || !url.startsWith('pyor://local-review?')) return url;
+  return `${url}&${new URLSearchParams({ token })}`;
+}
+
 /** Open a URL with the OS handler (fires the deep link → focuses/launches the
  * Pyor app). Cross-platform; quotes the `&`-laden URL on Windows so cmd does
  * not split it. */
-export function openUrl(url) {
+export function openUrl(link) {
+  const url = withLinkToken(link);
   const win = process.platform === 'win32';
   const opener = win
     ? { cmd: 'cmd', args: ['/c', 'start', '""', `"${url}"`] }
