@@ -185,10 +185,15 @@ export function openUrl(link) {
     : process.platform === 'darwin'
       ? { cmd: 'open', args: [url] }
       : { cmd: 'xdg-open', args: [url] };
-  execFileSync(opener.cmd, opener.args, {
-    windowsVerbatimArguments: win,
-    stdio: 'ignore',
-  });
+  try {
+    execFileSync(opener.cmd, opener.args, {
+      windowsVerbatimArguments: win,
+      stdio: 'ignore',
+    });
+  } catch (e) {
+    // Node's own message quotes the arguments, token included.
+    throw new Error(`${opener.cmd} failed (${e.code ?? e.status ?? e.signal})`);
+  }
 }
 
 // Pyor's app keeps the same mapping in its shared/pyorCli.ts.

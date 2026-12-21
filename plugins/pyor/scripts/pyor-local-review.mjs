@@ -20,6 +20,9 @@
 
 import { strict as assert } from 'node:assert';
 import {
+  fs,
+  os,
+  path,
   INSTALL_URL,
   resolveRepoHead,
   reviewBase,
@@ -61,7 +64,26 @@ function selftest() {
   assert.equal(withLinkToken(link, ''), link);
   assert.equal(new URL(withLinkToken(link, 'a&b')).searchParams.get('token'), 'a&b');
   assert.equal(withLinkToken('pyor://local-review-archive?id=r1', 't'), 'pyor://local-review-archive?id=r1');
+  if (process.platform !== 'win32') selftestOpenFailure(link);
   console.log('selftest ok');
+}
+
+/** A failed open must not print the token. The stub PATH keeps the real opener out of reach. */
+function selftestOpenFailure(link) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'pyor-open-'));
+  ['open', 'xdg-open'].forEach((name) =>
+    fs.writeFileSync(path.join(bin, name), '#!/bin/sh\nexit 3\n', { mode: 0o755 }),
+  );
+  const { PATH, PYOR_LINK_TOKEN } = process.env;
+  Object.assign(process.env, { PATH: bin, PYOR_LINK_TOKEN: 'secret' });
+  try {
+    assert.throws(() => openUrl(link), /^Error: (xdg-)?open failed \(3\)$/);
+  } finally {
+    process.env.PATH = PATH;
+    if (PYOR_LINK_TOKEN === undefined) delete process.env.PYOR_LINK_TOKEN;
+    else process.env.PYOR_LINK_TOKEN = PYOR_LINK_TOKEN;
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
 }
 
 function main() {
