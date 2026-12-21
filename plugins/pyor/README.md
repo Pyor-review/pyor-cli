@@ -72,8 +72,8 @@ checks whether the app and listener processes are still running (signal 0).
 
 The mod makes no network request of its own. The opener passes a `pyor://` link
 to the app on your machine: for **Open in Pyor**, the repository path, branch,
-base, session id, title, agent name, CLI version and install method; for
-**Archive**, the review id.
+base, session id, title, agent name, CLI version and install method, plus
+`PYOR_LINK_TOKEN` when Pyor started the agent; for **Archive**, the review id.
 
 It runs a slash command only when you press a button: `/pyor:review` for **Full
 review** and `/pyor:review plain` for **Plain**. Those commands do their own
