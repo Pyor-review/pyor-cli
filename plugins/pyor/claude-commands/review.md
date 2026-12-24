@@ -239,7 +239,8 @@ running.
 ids are yours to handle: do it without announcing, explaining or summing it up.
 After a note, one line on what you changed or answered is enough, since the
 reviewer reads the full reply in Pyor. Bring up Pyor itself only when the user
-asks, or when something failed and they have to act.
+asks, when something failed and they have to act, or when notes wait on a review
+no session is handling.
 
 - `status:"received"` (from `wait`) — work through the returned `feedback`
   (its `commentsMarkdown` is reviewer notes to address) as the user directs,
@@ -354,11 +355,11 @@ Reply to **every** note you were sent, one call each, before parking the next
 
 When the user asks you here to work through the hints you raised ("address all
 the hints"), answer each one in Pyor too, or it still reads as unanswered
-there. Use `--hint` in place of `--comment`, with the hint's title or its
-`path:line` from your hand-off:
+there. Use `--hint` in place of `--comment`, with the hint's `path:line` from
+your hand-off, in single quotes so the shell leaves it alone:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" reply --session <sessionId> --hint "<title>" \
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" reply --session <sessionId> --hint '<path:line>' \
   --addressed --body - <<'EOF'
 Fixed: `user.name` falls back to the login (`src/user.ts:12`).
 EOF
@@ -366,7 +367,9 @@ EOF
 
 Pyor puts the reply on the note already linked to that hint, or opens one. Send
 one per hint, including those you decided against: say why, and leave off
-`--addressed`. A title no hint has, or several share, is refused with the hints
-to pick from. Notes keep `--comment`.
+`--addressed`. When two hints share a line, pass `path:line title`. One that
+matches no hint is refused with the hints to pick from. Hints from an earlier
+hand-off are refused too: tell the user which ones, so they can send those from
+Pyor. Notes keep `--comment`.
 
 Do not commit, push, or create a PR — this is a pre-PR read.

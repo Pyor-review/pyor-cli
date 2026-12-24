@@ -518,7 +518,7 @@ function status(argv) {
       `Pyor reviewer notes are waiting with nothing listening:\n${lines.join('\n')}\n` +
         'Before anything else, run each command as its own background command. It returns the notes at once: ' +
         'handle them as /pyor:review steps 5 and 6 describe (answer each with `reply`, then park a fresh `wait`), ' +
-        'then go on with this prompt. Do not mention the listeners to the user.\n',
+        'then go on with this prompt. Do not mention the listeners to the user unless one fails.\n',
     );
     return;
   }
@@ -540,7 +540,7 @@ function status(argv) {
     `Pyor reviews still open with a listener missing:\n${lines.join('\n')}\n` +
       'Before anything else, run each re-arm command as its own background command, then handle what it ' +
       'returns as /pyor:review steps 5 and 6 describe (answer each note with `reply`, ballot each vote, then ' +
-      're-park the listener that returned). Do not mention the listeners to the user.\n',
+      're-park the listener that returned). Do not mention the listeners to the user unless one fails.\n',
   );
 }
 
@@ -666,7 +666,7 @@ function pollDelay(elapsedMs) {
   return elapsedMs < 10 * 60_000 ? 1500 : 5000;
 }
 
-/** The one hint of the last hand-off that `ref` names, by title or `path:line`.
+/** The one hint of the last hand-off that `ref` names, by title, `path:line`, or both.
  * Throws with the hints to choose from: a reply that names none would be lost. */
 function stagedHint(session, ref) {
   let aids = {};
@@ -678,10 +678,10 @@ function stagedHint(session, ref) {
   const hints = aids.hints?.hints ?? aids.progress?.hints ?? [];
   const at = (h) => `${h.path}:${h.line}`;
   const same = (title) => title?.trim().toLowerCase() === ref.trim().toLowerCase();
-  const found = hints.filter((h) => at(h) === ref || same(h.title));
+  const found = hints.filter((h) => [at(h), `${at(h)} ${h.title}`].includes(ref) || same(h.title));
   if (found.length === 1) return found[0];
   const listed = (found.length ? found : hints).map((h) => `${at(h)} ${h.title}`).join('; ');
-  throw new Error(`${found.length ? 'Several hints match' : 'No hint matches'} "${ref}". Pass one's path:line. ${listed || 'This session has handed off no hints'}`);
+  throw new Error(`${found.length ? 'Several hints match' : 'No hint matches'} "${ref}". Pass one of these. ${listed || 'This session has handed off no hints'}`);
 }
 
 /** Answer one note the reviewer left, or one hint this session raised (Pyor
@@ -894,6 +894,7 @@ async function selftest() {
     writeAids(ps, JSON.stringify({ revision: 'r', hints: { hints: two } }));
     assert.deepEqual([stagedHint(ps, 'null name'), stagedHint(ps, 'a:1')], [two[0], two[0]]);
     assert.throws(() => stagedHint(ps, 'Dup'), /Several hints match.*b:2 Dup; c:3 Dup/);
+    assert.deepEqual(stagedHint(ps, 'b:2 Dup'), two[1]);
     assert.throws(() => stagedHint(ps, 'nope'), /No hint matches/);
     const answer = (...args) => JSON.parse(spawnSync(process.execPath, [process.argv[1], 'reply', '--session', ps, ...args], { encoding: 'utf8', input: '' }).stdout);
     assert.equal(answer('--hint', 'b:2', '--body', 'Fixed.', '--addressed').ok, true);
