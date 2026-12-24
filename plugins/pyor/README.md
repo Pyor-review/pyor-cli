@@ -36,11 +36,10 @@ the start by up to 5 seconds.
 </p>
 
 In Claude Code versions that run mods, a row above the prompt follows the
-current branch's review: its title and status (**Not started**, **Listening**,
-**Not listening** or **Archived**, plus **app closed**), with **Full review**,
-**Plain**, **Archive** and **Open in Pyor** buttons. It works on macOS, Windows
-and Linux, and stays hidden outside a git branch or before Pyor has been
-launched. The title, **Archive** and **Archived** need a Pyor app that writes
+current branch's review: its title and status (**Listening**, **Not listening**
+or **Archived**, plus **app closed**), with **Full review**, **Plain**,
+**Archive** and **Open in Pyor** buttons. It works on macOS, Windows and Linux,
+and stays hidden until the branch has a review: start one with `/pyor:review`. The title, **Archive** and **Archived** need a Pyor app that writes
 `~/.pyor/review-state.json`.
 
 To hide the row and keep `/pyor:review`, turn off **Show the review row** in the

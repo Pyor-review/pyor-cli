@@ -32,6 +32,22 @@ test('the row draws at wide and narrow widths, without mode buttons mid-turn', a
   }
 })
 
+test('the row stays away until the branch has a review', async ($, on) => {
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify({ ...STATUS, exists: false, reviewId: null, title: null }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...row(140, false), surface: 'terminal' })
+  expect((await ui.find({ type: 'Text' }))?.text).toBe('engine')
+  expect(await ui.find({ type: 'Button', key: 'full' })).toBeFalsy()
+  await ui.unmount()
+})
+
 test('the row stays away when turned off', { options: { show_review_row: false } }, async ($, on) => {
   let runs = 0
   on('process.run', () => {

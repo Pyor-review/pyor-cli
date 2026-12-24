@@ -47,10 +47,9 @@ PR exists; re-running reopens the same review (idempotent).
 ## Review row
 
 In Claude Code versions that run mods, the plugin adds a row above the prompt
-that follows the current branch's review. It shows the title and whether a
-session is listening for your comments, and you can start a **Full review** or a
-**Plain** one from there. Once a review exists, you can also **Archive** it or
-**Open in Pyor**.
+once the current branch has a review. It shows the title and whether a session
+is listening for your comments. From there you can run a **Full review** or a
+**Plain** one again, **Archive** it or **Open in Pyor**.
 
 <p align="center">
   <img src="assets/review-row.png" alt="The Pyor review row above the Claude Code prompt: the review title marked Listening, with Full review, Plain, Archive and Open in Pyor buttons." width="880">
@@ -110,7 +109,7 @@ revision + the exported review context), `open` (fire the deep link: at once
 on a live review, then again with the finished aids), `progress` (stream hints
 into the live review while the panel works), `wait` (park for "Send to Claude"
 feedback; `wait --votes` parks for a vote request from Pyor's review panel),
-`reply` (answer a note), `ballot` (answer a panel vote), `status` (which
+`reply` (answer a note, or with `--hint` a hint this session raised), `ballot` (answer a panel vote), `status` (which
 reviews of this branch, or of repos below, are missing a listener). `pyor-local-review` is the
 plain, no-AI open.
 

@@ -235,9 +235,16 @@ free while it idles. Pass `--timeout <seconds>` if you want a bounded one.
 When you re-park, re-park only the listener that returned; the other is still
 running.
 
-- `status:"received"` (from `wait`) — present the returned `feedback` (its
-  `commentsMarkdown` is reviewer notes to address), act on them as the user
-  directs, answer each one with `reply` (step 6), and then **park a fresh
+**Keep this out of the conversation.** Listeners, re-parks, votes and session
+ids are yours to handle: do it without announcing, explaining or summing it up.
+After a note, one line on what you changed or answered is enough, since the
+reviewer reads the full reply in Pyor. Bring up Pyor itself only when the user
+asks, when something failed and they have to act, or when notes wait on a review
+no session is handling.
+
+- `status:"received"` (from `wait`) — work through the returned `feedback`
+  (its `commentsMarkdown` is reviewer notes to address) as the user directs,
+  answer each one with `reply` (step 6), and then **park a fresh
   `wait` on the same `sessionId`**. The reviewer is usually still reading, and
   their next note has nowhere to land without it.
 - `status:"vote"` (from `wait --votes`) — Pyor's review panel ran beside you,
@@ -255,8 +262,7 @@ running.
 
   If `ballot` says what is wrong with the file, fix it and send it again; if it
   says the vote is no longer open, drop it. Then park a fresh `wait --votes`.
-  A one-line mention is enough: the vote is part of the review the user
-  already started. If a plain `wait` ever returns a vote (no `--votes`
+  If a plain `wait` ever returns a vote (no `--votes`
   listener ran on this review in the last half hour), ballot it the same way,
   then park both listeners.
 - `status:"pending"` — only possible when you passed `--timeout`. Re-park the
@@ -323,8 +329,9 @@ EOF
   text) asks about that hint. The quote, including any code in it, is context;
   the reviewer's text below it is the request. Answer the question, change code
   only when that text asks for a change, and leave off `--addressed` while you
-  are only answering. A note that is only the quote asks you to explain the
-  hint.
+  are only answering. A note that is only the quote is a hint sent as is: work
+  through it like any other note. Fix it and reply with `--addressed`, or say
+  why you would leave the code alone.
 - When the note ends on a question back to the reviewer (two ways to fix it,
   or whether to fix it at all), add up to three `--suggest "<answer>"` flags.
   Pyor shows each as a one-click reply under yours, so keep them short (under
@@ -343,5 +350,26 @@ thread. Write it that way:
 
 Reply to **every** note you were sent, one call each, before parking the next
 `wait`. A note with no reply reads as ignored.
+
+### Answer the hints themselves
+
+When the user asks you here to work through the hints you raised ("address all
+the hints"), answer each one in Pyor too, or it still reads as unanswered
+there. Use `--hint` in place of `--comment`, with the hint's `path:line` from
+your hand-off, in single quotes so the shell leaves it alone:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/pyor-ai-review.mjs" reply --session <sessionId> --hint '<path:line>' \
+  --addressed --body - <<'EOF'
+Fixed: `user.name` falls back to the login (`src/user.ts:12`).
+EOF
+```
+
+Pyor puts the reply on the note already linked to that hint, or opens one. Send
+one per hint, including those you decided against: say why, and leave off
+`--addressed`. When two hints share a line, pass `path:line title`. One that
+matches no hint is refused with the hints to pick from. Hints from an earlier
+hand-off are refused too: tell the user which ones, so they can send those from
+Pyor. Notes keep `--comment`.
 
 Do not commit, push, or create a PR — this is a pre-PR read.
