@@ -56,6 +56,7 @@ export const register: Register = (on, options) => {
     if (!current.isRepo) {
       return current.error ? <Text dimColor>Pyor: status unavailable ({current.error})</Text> : next(e)
     }
+    if (!current.exists) return next(e)
 
     const act = async (args: readonly string[], failure: string) => {
       try {
@@ -87,16 +88,13 @@ export const register: Register = (on, options) => {
         await $.command.run({ command: 'pyor:review', args })
       })
 
-    const tone = !current.exists
-      ? ({ color: 'inactive', label: 'Not started' } as const)
-      : current.archivedAt
-        ? ({ color: 'inactive', label: 'Archived' } as const)
-        : current.listening
-          ? ({ color: 'success', label: 'Listening' } as const)
-          : ({ color: 'warning', label: 'Not listening' } as const)
+    const tone = current.archivedAt
+      ? ({ color: 'inactive', label: 'Archived' } as const)
+      : current.listening
+        ? ({ color: 'success', label: 'Listening' } as const)
+        : ({ color: 'warning', label: 'Not listening' } as const)
     const isNarrow = e.surface === 'terminal' && e.props.bodyColumns < 72
-    const title = current.exists ? (current.title ?? current.head) : 'No Pyor review'
-    const canAct = current.exists && !current.archivedAt
+    const title = current.title ?? current.head
 
     // hidden while anything runs, so a review cannot be started twice
     const modeButtons = !e.props.isWorking && !busy && (
@@ -125,7 +123,7 @@ export const register: Register = (on, options) => {
       </Box>
     )
 
-    if (!canAct) {
+    if (current.archivedAt) {
       return (
         <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" rowGap="sm">
           {header}
